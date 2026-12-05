@@ -42,6 +42,7 @@ object FingerprintTestReport {
         path.name.startsWith("com.instagram.android") -> "instagram"
         path.name.startsWith("com.strava") -> "strava"
         path.name.startsWith("com.alltrails.alltrails") -> "alltrails"
+        path.name.startsWith("com.twitter.android") -> "newx"
         else -> null
     }
 
