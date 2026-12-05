@@ -466,7 +466,8 @@ internal object SeekbarBigBoardsScaleTypeFingerprint : Fingerprint (
     )
 )
 
-internal object SeekbarBigBoardsScrubFingerprint : Fingerprint (
+@RequireAppVersion(maxVersion = "21.48.999")
+internal object SeekbarBigBoardsScrubLegacyFingerprint : Fingerprint (
     classFingerprint = SeekbarBigBoardsScaleTypeFingerprint,
     returnType = "V",
     parameters = listOf("I", "J"),
@@ -480,18 +481,38 @@ internal object SeekbarBigBoardsScrubFingerprint : Fingerprint (
     )
 )
 
+@RequireAppVersion(minVersion = "21.49.000")
+internal object SeekbarBigBoardsScrubFingerprint : Fingerprint (
+    classFingerprint = SeekbarBigBoardsScaleTypeFingerprint,
+    returnType = "V",
+    parameters = listOf("I", "L", "J"),
+    filters = listOf(
+        methodCall(
+            opcode = Opcode.INVOKE_DIRECT,
+            definingClass = "this",
+            parameters = listOf("L", "J"),
+            returnType = "V"
+        )
+    )
+)
+
+internal val seekbarBigBoardsScrubMethod = findMethodDirect {
+    runCatching { SeekbarBigBoardsScrubFingerprint() }
+        .getOrElse { SeekbarBigBoardsScrubLegacyFingerprint() }
+}
+
 val storyboardFrameRectMethod = findMethodDirect {
     StoryboardFrameRegionFingerprint.instructionMatches.first().instruction.methodRef!!
 }
 
 val bigBoardImageField = findFieldDirect {
-    SeekbarBigBoardsScrubFingerprint().declaredClass!!.fields.single {
+    seekbarBigBoardsScrubMethod(this).declaredClass!!.fields.single {
         it.type.descriptor == "Landroid/widget/ImageView;"
     }
 }
 
 val bigBoardVisibilityMethod = findMethodDirect {
-    SeekbarBigBoardsScrubFingerprint().invokes.filter {
+    seekbarBigBoardsScrubMethod(this).invokes.filter {
         it.paramTypes.map { type -> type.descriptor } == listOf("Landroid/view/View;", "Z") &&
                 it.returnType!!.descriptor == "V"
     }.distinct().single()

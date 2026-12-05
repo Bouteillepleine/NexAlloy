@@ -45,6 +45,7 @@ internal object FullScreenEngagementAdContainerFingerprint : Fingerprint(
     )
 )
 
+@RequireAppVersion(maxVersion = "21.48.999")
 internal object GetPremiumViewFingerprint : Fingerprint(
     definingClass = "Lcom/google/android/apps/youtube/app/red/presenter/CompactYpcOfferModuleView;",
     name = "onMeasure",

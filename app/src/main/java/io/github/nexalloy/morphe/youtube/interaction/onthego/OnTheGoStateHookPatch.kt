@@ -10,7 +10,7 @@ import io.github.nexalloy.patch
 internal val onTheGoStateHookPatch = patch {
     dependsOn(VersionCheck)
     if (is_21_05_or_greater) {
-        val getter = OnTheGoStateGetterFingerprint.method
+        val getter = ::onTheGoStateGetterMethod.method
         val setter = OnTheGoStateSetterFingerprint.method
         OnTheGoStateConstructorFingerprint.hookMethod {
             after {

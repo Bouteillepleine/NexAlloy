@@ -23,7 +23,7 @@ SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 BINARIES_DIR="$SCRIPT_DIR/../app/binaries"
 
 # Every app FingerprintsKtTest knows how to map to a fingerprint package root.
-DEFAULT_PACKAGES="com.google.android.youtube com.google.android.apps.youtube.music com.reddit.frontpage com.google.android.apps.photos com.microblink.photomath com.instagram.android com.instagram.barcelona com.strava com.alltrails.alltrails"
+DEFAULT_PACKAGES="com.google.android.youtube com.google.android.apps.youtube.music com.reddit.frontpage com.google.android.apps.photos com.microblink.photomath com.instagram.android com.instagram.barcelona com.strava com.alltrails.alltrails com.twitter.android"
 PACKAGES=${*:-$DEFAULT_PACKAGES}
 
 adb_() {

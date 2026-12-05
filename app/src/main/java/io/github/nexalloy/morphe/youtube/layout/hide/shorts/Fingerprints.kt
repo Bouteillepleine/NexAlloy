@@ -19,9 +19,7 @@ internal object ShortsBottomBarContainerFingerprint : Fingerprint(
     parameters = listOf("Landroid/view/View;", "Landroid/os/Bundle;"),
     filters = listOf(
         string("r_pfvc"),
-        resourceLiteral(ResourceType.ID, "bottom_bar_container"),
-        methodCall(name = "getHeight"),
-        opcode(Opcode.MOVE_RESULT)
+        resourceLiteral(ResourceType.ID, "bottom_bar_container")
     )
 )
 

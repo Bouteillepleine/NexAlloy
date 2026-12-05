@@ -3,7 +3,9 @@ package io.github.nexalloy.morphe.youtube.interaction.onthego
 import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Fingerprint
+import io.github.nexalloy.morphe.InstructionFilter
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
+import io.github.nexalloy.morphe.findMethodDirect
 import io.github.nexalloy.morphe.methodCall
 import io.github.nexalloy.morphe.newInstance
 
@@ -33,14 +35,25 @@ internal object OnTheGoStateConstructorFingerprint : Fingerprint(
     )
 )
 
-@RequireAppVersion(minVersion = "21.05.000")
-internal object OnTheGoStateGetterFingerprint : Fingerprint(
-    definingClass = { OnTheGoSkipToNextActionConstructorFingerprint().paramTypes.first().descriptor },
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
-    returnType = "Z",
-    parameters = listOf(),
-    filters = listOf(methodCall(smali = "Ljava/util/concurrent/atomic/AtomicBoolean;->get()Z"))
-)
+@get:RequireAppVersion(minVersion = "21.05.000")
+internal val onTheGoStateGetterMethod = findMethodDirect {
+    val onTheGoState = OnTheGoSkipToNextActionConstructorFingerprint().paramTypes.first().descriptor
+
+    fun candidates(vararg extraFilters: InstructionFilter) = Fingerprint(
+        definingClass = { onTheGoState },
+        accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+        returnType = "Z",
+        parameters = listOf(),
+        filters = listOf(
+            methodCall(smali = "Ljava/util/concurrent/atomic/AtomicBoolean;->get()Z"),
+            *extraFilters
+        )
+    ).matchAll().map { it.method }
+
+    candidates().singleOrNull() ?: candidates(
+        methodCall(returnType = "Z", parameters = listOf(), location = MatchAfterWithin(4))
+    ).single()
+}
 
 @RequireAppVersion(minVersion = "21.05.000")
 internal object OnTheGoStateSetterFingerprint : Fingerprint(

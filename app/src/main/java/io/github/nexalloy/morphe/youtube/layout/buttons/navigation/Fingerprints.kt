@@ -235,14 +235,16 @@ internal object NavigationBarBlurDrawFingerprint : Fingerprint(
 
 internal val shortsBottomRoomConstructor = findMethodDirect {
     val match = ShortsBottomBarContainerFingerprint.match()
-    match.method.instructions.drop(match.instructionMatches[2].index + 1).first {
-        it.opcode in listOf(Opcode.INVOKE_DIRECT.opCode, Opcode.INVOKE_DIRECT_RANGE.opCode) &&
-                it.methodRef?.name == "<init>"
-    }.methodRef!!.also { constructor ->
-        check(constructor.paramTypes.zipWithNext().any { (view, height) ->
-            view.descriptor == "Landroid/view/View;" && height.descriptor == "I"
-        })
-    }
+    match.method.instructions.mapNotNull { instruction ->
+        instruction.methodRef?.takeIf {
+            instruction.opcode in listOf(
+                Opcode.INVOKE_DIRECT.opCode,
+                Opcode.INVOKE_DIRECT_RANGE.opCode
+            ) && it.name == "<init>" && it.paramTypes.zipWithNext().any { (view, height) ->
+                view.descriptor == "Landroid/view/View;" && height.descriptor == "I"
+            }
+        }
+    }.first()
 }
 
 internal object PivotBarRendererFingerprint : Fingerprint(

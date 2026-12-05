@@ -6,6 +6,7 @@ import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_29_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_47_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_35_or_greater
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_49_or_greater
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 
@@ -34,9 +35,11 @@ val disableRenderNextPatch = patch(
         }
     }
 
-    if (is_20_29_or_greater) {
+    if (is_21_49_or_greater) {
         // Do not convert Litho components to RenderNext.
         RenderNextTemplateCheckFingerprint.hookMethod(XC_MethodReplacement.returnConstant(false))
+    } else if (is_20_29_or_greater) {
+        RenderNextTemplateCheckLegacyFingerprint.hookMethod(XC_MethodReplacement.returnConstant(false))
     }
 
     if (is_21_35_or_greater) {

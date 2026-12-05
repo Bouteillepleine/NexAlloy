@@ -83,21 +83,14 @@ internal object BrowseListBottomPaddingFingerprint : Fingerprint(
     returnType = "V",
     parameters = listOf("Ljava/lang/Object;"),
     filters = listOf(
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "getPaddingRight"
-        ),
+        methodCall(name = "getPaddingRight"),
         fieldAccess(
             opcode = Opcode.IGET,
             definingClass = "Landroid/graphics/Rect;",
             name = "bottom",
             location = MatchAfterWithin(6)
         ),
-        methodCall(
-            definingClass = "Landroid/support/v7/widget/RecyclerView;",
-            name = "setPadding",
-            location = MatchAfterWithin(3)
-        )
+        methodCall(name = "setPadding", location = MatchAfterWithin(3))
     )
 )
 

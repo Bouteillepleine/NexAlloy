@@ -19,6 +19,7 @@ import io.github.nexalloy.morphe.youtube.misc.engagement.addEngagementPanelIdHoo
 import io.github.nexalloy.morphe.youtube.misc.litho.filter.LithoFilter
 import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_25_or_greater
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_49_or_greater
 import io.github.nexalloy.morphe.youtube.misc.proto.elementProtoParserHookPatch
 import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.shared.BuildClientContextBodyConstructorFingerprint
@@ -91,11 +92,13 @@ val HideAds = patch(
     // TODO: Hide end screen store banner
 
     // Hide get premium
-    GetPremiumViewFingerprint.hookMethod {
-        after {
-            if (AdsFilter.hideGetPremiumView()) {
-                val view = it.thisObject as View
-                XposedHelpers.callMethod(view, "setMeasuredDimension", 0, 0)
+    if (!is_21_49_or_greater) {
+        GetPremiumViewFingerprint.hookMethod {
+            after {
+                if (AdsFilter.hideGetPremiumView()) {
+                    val view = it.thisObject as View
+                    XposedHelpers.callMethod(view, "setMeasuredDimension", 0, 0)
+                }
             }
         }
     }
