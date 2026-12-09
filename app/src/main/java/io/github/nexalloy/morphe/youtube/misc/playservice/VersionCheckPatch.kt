@@ -122,6 +122,7 @@ var is_21_46_or_greater: Boolean by Delegates.notNull()
 var is_21_49_or_greater: Boolean by Delegates.notNull()
     private set
 
+
 val VersionCheck = patch {
     val versionName = appContext.packageManager
         .getPackageInfo(appContext.packageName, 0).versionName!!

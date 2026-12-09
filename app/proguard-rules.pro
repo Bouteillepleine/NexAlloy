@@ -19,6 +19,11 @@
 }
 -keep public class * extends android.graphics.drawable.Drawable { public <init>(...); }
 
+# Xposed sets this before ShortsFilter caches whether to hide action button labels.
+-keepclassmembers class app.morphe.extension.youtube.patches.components.ShortsFilter {
+    public static boolean isPatchIncluded();
+}
+
 # Uncomment this to preserve the line number information for
 # debugging stack traces.
 #-keepattributes SourceFile,LineNumberTable

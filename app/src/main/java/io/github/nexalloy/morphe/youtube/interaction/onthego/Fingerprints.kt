@@ -3,9 +3,10 @@ package io.github.nexalloy.morphe.youtube.interaction.onthego
 import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.morphe.AccessFlags
 import io.github.nexalloy.morphe.Fingerprint
-import io.github.nexalloy.morphe.InstructionFilter
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
-import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.Opcode
+import io.github.nexalloy.morphe.StrictQuery
+import io.github.nexalloy.morphe.fieldAccess
 import io.github.nexalloy.morphe.methodCall
 import io.github.nexalloy.morphe.newInstance
 
@@ -35,25 +36,36 @@ internal object OnTheGoStateConstructorFingerprint : Fingerprint(
     )
 )
 
-@get:RequireAppVersion(minVersion = "21.05.000")
-internal val onTheGoStateGetterMethod = findMethodDirect {
-    val onTheGoState = OnTheGoSkipToNextActionConstructorFingerprint().paramTypes.first().descriptor
+/**
+ * Returns if On-the-go is active.
+ * 21.48 and older.
+ */
+@RequireAppVersion(minVersion = "21.05.000", maxVersion = "21.49.000")
+internal object OnTheGoStateGetterLegacyFingerprint : Fingerprint(
+    definingClass = { OnTheGoSkipToNextActionConstructorFingerprint().paramTypes.first().descriptor },
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Z",
+    parameters = listOf(),
+    filters = listOf(methodCall(smali = "Ljava/util/concurrent/atomic/AtomicBoolean;->get()Z"))
+)
 
-    fun candidates(vararg extraFilters: InstructionFilter) = Fingerprint(
-        definingClass = { onTheGoState },
-        accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
-        returnType = "Z",
-        parameters = listOf(),
-        filters = listOf(
-            methodCall(smali = "Ljava/util/concurrent/atomic/AtomicBoolean;->get()Z"),
-            *extraFilters
-        )
-    ).matchAll().map { it.method }
-
-    candidates().singleOrNull() ?: candidates(
-        methodCall(returnType = "Z", parameters = listOf(), location = MatchAfterWithin(4))
-    ).single()
-}
+/**
+ * Returns if On-the-go is active.
+ * 21.49+ can also keep the state in an object, with the active field of [OnTheGoStateSetterFingerprint].
+ * Another method returns if it's active and not in another state of that object.
+ */
+@RequireAppVersion(minVersion = "21.49.000")
+@StrictQuery
+internal object OnTheGoStateGetterFingerprint : Fingerprint(
+    definingClass = { OnTheGoSkipToNextActionConstructorFingerprint().paramTypes.first().descriptor },
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "Z",
+    parameters = listOf(),
+    filters = listOf(
+        methodCall(smali = "Ljava/util/concurrent/atomic/AtomicBoolean;->get()Z"),
+        fieldAccess(opcode = Opcode.IGET_BOOLEAN, location = MatchAfterWithin(5))
+    )
+)
 
 @RequireAppVersion(minVersion = "21.05.000")
 internal object OnTheGoStateSetterFingerprint : Fingerprint(

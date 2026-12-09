@@ -466,21 +466,11 @@ internal object SeekbarBigBoardsScaleTypeFingerprint : Fingerprint (
     )
 )
 
-@RequireAppVersion(maxVersion = "21.48.999")
-internal object SeekbarBigBoardsScrubLegacyFingerprint : Fingerprint (
-    classFingerprint = SeekbarBigBoardsScaleTypeFingerprint,
-    returnType = "V",
-    parameters = listOf("I", "J"),
-    filters = listOf(
-        methodCall(
-            opcode = Opcode.INVOKE_DIRECT,
-            definingClass = "this",
-            parameters = listOf("J"),
-            returnType = "V"
-        )
-    )
-)
-
+/**
+ * Where the full screen seek preview handles a scrub start (1), move (2) or end (3, 4).
+ * A scrub start shows the preview, then seeks it, and that is the last call of the seek method.
+ * 21.49+
+ */
 @RequireAppVersion(minVersion = "21.49.000")
 internal object SeekbarBigBoardsScrubFingerprint : Fingerprint (
     classFingerprint = SeekbarBigBoardsScaleTypeFingerprint,
@@ -496,9 +486,28 @@ internal object SeekbarBigBoardsScrubFingerprint : Fingerprint (
     )
 )
 
-internal val seekbarBigBoardsScrubMethod = findMethodDirect {
-    runCatching { SeekbarBigBoardsScrubFingerprint() }
-        .getOrElse { SeekbarBigBoardsScrubLegacyFingerprint() }
+/**
+ * [SeekbarBigBoardsScrubFingerprint] for 21.48 and older.
+ */
+@RequireAppVersion(maxVersion = "21.49.000")
+internal object SeekbarBigBoardsScrubLegacyFingerprint : Fingerprint (
+    classFingerprint = SeekbarBigBoardsScaleTypeFingerprint,
+    returnType = "V",
+    parameters = listOf("I", "J"),
+    filters = listOf(
+        methodCall(
+            opcode = Opcode.INVOKE_DIRECT,
+            definingClass = "this",
+            parameters = listOf("J"),
+            returnType = "V"
+        )
+    )
+)
+
+val bigBoardScrubMethod = findMethodDirect {
+    val modernMatches = SeekbarBigBoardsScrubFingerprint.matchAllOrNull().orEmpty()
+    val legacyMatches = SeekbarBigBoardsScrubLegacyFingerprint.matchAllOrNull().orEmpty()
+    (modernMatches + legacyMatches).single().method
 }
 
 val storyboardFrameRectMethod = findMethodDirect {
@@ -506,13 +515,13 @@ val storyboardFrameRectMethod = findMethodDirect {
 }
 
 val bigBoardImageField = findFieldDirect {
-    seekbarBigBoardsScrubMethod(this).declaredClass!!.fields.single {
+    bigBoardScrubMethod().declaredClass!!.fields.single {
         it.type.descriptor == "Landroid/widget/ImageView;"
     }
 }
 
 val bigBoardVisibilityMethod = findMethodDirect {
-    seekbarBigBoardsScrubMethod(this).invokes.filter {
+    bigBoardScrubMethod().invokes.filter {
         it.paramTypes.map { type -> type.descriptor } == listOf("Landroid/view/View;", "Z") &&
                 it.returnType!!.descriptor == "V"
     }.distinct().single()
