@@ -96,11 +96,16 @@ internal object DrawerFooterRow : Fingerprint(
     parameters = listOf(ICON, DRAWER, FUNCTION, STRING, MODIFIER, COMPOSER, "I"),
 )
 
-internal object DrawerMenu : Fingerprint(
+private fun drawerMenu(vararg flags: String) = Fingerprint(
     definingClass = DRAWER,
     returnType = "V",
-    parameters = listOf("Lcom/x/main/api/landing/", DRAWER, STRING, DRAWER, "Lcom/x/main/api/landing/", "Lcom/x/main/api/landing/", "Z", "Z", FUNCTION, FUNCTION, FUNCTION, COMPOSER, "I"),
+    parameters = listOf("Lcom/x/main/api/landing/", DRAWER, STRING, DRAWER, "Lcom/x/main/api/landing/", "Lcom/x/main/api/landing/") +
+        flags.toList() + listOf(FUNCTION, FUNCTION, FUNCTION, COMPOSER, "I"),
 )
+
+internal val DrawerMenu = findMethodDirect {
+    runCatching { drawerMenu("Z", "Z", "Z")() }.getOrElse { drawerMenu("Z", "Z")() }
+}
 
 internal object DrawerFooter : Fingerprint(
     definingClass = DRAWER,

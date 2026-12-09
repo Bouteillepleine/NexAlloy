@@ -7,6 +7,7 @@
 package io.github.nexalloy.morphe.newx.misc.mediatab
 
 import app.morphe.extension.newx.misc.ProfilePhotosGallery
+import io.github.nexalloy.AppVersion
 import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
@@ -19,6 +20,12 @@ internal val ProfilePhotosGrid = patch(
     description = "Replaces the profile Photos timeline with a three-column media gallery.",
 ) {
     dependsOn(DefaultMediaTab)
+
+    // NexAlloy: 12.50 reorders the renderer parameters the hook below indexes by position.
+    val versionName = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName!!
+    if (AppVersion(versionName.substringBefore('-')) > AppVersion(LAST_GALLERY_TIMELINE_VERSION)) {
+        return@patch
+    }
 
     val androidView = ComposeGalleryView.method
     val topPadding = ::GalleryTopPadding.method

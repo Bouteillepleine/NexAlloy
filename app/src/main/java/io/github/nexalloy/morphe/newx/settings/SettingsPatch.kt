@@ -148,7 +148,7 @@ private fun PatchExecutor.addPikoSettingsEntry() {
     }
 
     val menuRow = DrawerMenuRow.method
-    DrawerMenu.method.hookMethod(scopedHook(menuRow) {
+    ::DrawerMenu.method.hookMethod(scopedHook(menuRow) {
         after { addDrawerRows(menuRow, it.args, titleIndex = 0, iconIndex = 1, clickIndex = 2) }
     })
     val footerRow = DrawerFooterRow.method

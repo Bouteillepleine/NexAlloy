@@ -7,6 +7,7 @@
 package io.github.nexalloy.morphe.newx.misc.mediatab
 
 import io.github.nexalloy.AllowAbstract
+import io.github.nexalloy.RequireAppVersion
 import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
@@ -37,6 +38,8 @@ private const val COMPOSER = "Landroidx/compose/runtime/Composer;"
 private const val FUNCTION1 = "Lkotlin/jvm/functions/Function1;"
 private const val FUNCTION2 = "Lkotlin/jvm/functions/Function2;"
 private const val FUNCTION3 = "Lkotlin/jvm/functions/Function3;"
+
+internal const val LAST_GALLERY_TIMELINE_VERSION = "12.48.1"
 
 internal object ProfileFeatureSwitch : Fingerprint(
     definingClass = "Lcom/x/featureswitches/FeatureSwitchesRepositoryImpl;",
@@ -73,6 +76,7 @@ internal val PendingProfileTab = findFieldDirect {
     pending
 }
 
+@RequireAppVersion(maxVersion = LAST_GALLERY_TIMELINE_VERSION)
 internal object ProfileTimelineRenderer : Fingerprint(
     definingClass = "Lcom/x/urt/ui/",
     isStatic = true,
