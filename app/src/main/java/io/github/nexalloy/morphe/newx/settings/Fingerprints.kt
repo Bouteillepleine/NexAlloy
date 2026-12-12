@@ -96,16 +96,14 @@ internal object DrawerFooterRow : Fingerprint(
     parameters = listOf(ICON, DRAWER, FUNCTION, STRING, MODIFIER, COMPOSER, "I"),
 )
 
-private fun drawerMenu(vararg flags: String) = Fingerprint(
-    definingClass = DRAWER,
+internal object DrawerMenu : Fingerprint(
+    classFingerprint = DrawerMenuRow,
+    isStatic = true,
     returnType = "V",
-    parameters = listOf("Lcom/x/main/api/landing/", DRAWER, STRING, DRAWER, "Lcom/x/main/api/landing/", "Lcom/x/main/api/landing/") +
-        flags.toList() + listOf(FUNCTION, FUNCTION, FUNCTION, COMPOSER, "I"),
+    // NexAlloy: X 12.50 adds a boolean before the callbacks in the drawer menu.
+    custom = { paramCount(min = 13) },
+    filters = listOf(methodCall(reference = { DrawerMenuRow() })),
 )
-
-internal val DrawerMenu = findMethodDirect {
-    runCatching { drawerMenu("Z", "Z", "Z")() }.getOrElse { drawerMenu("Z", "Z")() }
-}
 
 internal object DrawerFooter : Fingerprint(
     definingClass = DRAWER,

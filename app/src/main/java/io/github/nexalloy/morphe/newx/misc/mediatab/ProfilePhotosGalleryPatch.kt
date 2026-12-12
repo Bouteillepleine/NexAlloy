@@ -7,7 +7,6 @@
 package io.github.nexalloy.morphe.newx.misc.mediatab
 
 import app.morphe.extension.newx.misc.ProfilePhotosGallery
-import io.github.nexalloy.AppVersion
 import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.patch
@@ -20,12 +19,6 @@ internal val ProfilePhotosGrid = patch(
     description = "Replaces the profile Photos timeline with a three-column media gallery.",
 ) {
     dependsOn(DefaultMediaTab)
-
-    // NexAlloy: 12.50 reorders the renderer parameters the hook below indexes by position.
-    val versionName = appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName!!
-    if (AppVersion(versionName.substringBefore('-')) > AppVersion(LAST_GALLERY_TIMELINE_VERSION)) {
-        return@patch
-    }
 
     val androidView = ComposeGalleryView.method
     val topPadding = ::GalleryTopPadding.method
@@ -51,9 +44,11 @@ internal val ProfilePhotosGrid = patch(
 
     // NexAlloy: Call the same AndroidView composable as the upstream bytecode patch.
     // Adapt Function1 instances in both directions because X has its own Kotlin class loader.
-    val renderer = ProfileTimelineRenderer.method
-    val composerIndex = renderer.parameterTypes.indexOf(androidView.parameterTypes[3])
-    check(composerIndex >= 0)
+    val renderer = NewXTimelineBodyFingerprint.method
+    val parameters = renderer.parameterTypes
+    val modifierIndex = parameters.indexOf(androidView.parameterTypes[1])
+    val composerIndex = parameters.indexOf(androidView.parameterTypes[3])
+    check(modifierIndex >= 0 && composerIndex >= 0)
     renderer.hookMethod {
         before { param ->
             val args = param.args
@@ -70,7 +65,7 @@ internal val ProfilePhotosGrid = patch(
             val bottom = bottomPadding.invoke(padding) as Float
             val factory = ProfilePhotosGallery.createFactory(items, callback, onItemClick, top, bottom)
             val update = ProfilePhotosGallery.createUpdater(items, callback, onItemClick, top, bottom)
-            androidView.invoke(null, hostCallback(factory), args[23], hostCallback(update), args[composerIndex], 0, 0)
+            androidView.invoke(null, hostCallback(factory), args[modifierIndex], hostCallback(update), args[composerIndex], 0, 0)
             param.result = null
         }
     }
