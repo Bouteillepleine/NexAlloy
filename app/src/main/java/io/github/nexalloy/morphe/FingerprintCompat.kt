@@ -12,6 +12,7 @@ import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.enums.MatchType
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 import org.luckypray.dexkit.query.matchers.base.OpCodesMatcher
+import org.luckypray.dexkit.result.ClassData
 import org.luckypray.dexkit.result.InstructionData
 import org.luckypray.dexkit.result.MethodData
 import org.luckypray.dexkit.util.DexSignUtil.getTypeName
@@ -249,7 +250,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -315,7 +316,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -350,7 +351,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -386,7 +387,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -420,7 +421,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -455,7 +456,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -489,7 +490,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -524,7 +525,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: String? = null,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -558,7 +559,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: DexKitBridge.() -> CharSequence,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: List<String>? = null,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -593,7 +594,7 @@ open class Fingerprint private constructor(
         accessFlags: List<AccessFlags>? = null,
         isStatic: Boolean? = null,
         returnType: DexKitBridge.() -> CharSequence,
-        parameters: List<String>? = null,
+        parameters: List<CharSequence>? = null,
         filters: List<InstructionFilter>? = null,
         strings: Collection<StringFilter>,
         custom: (MethodMatcher.() -> Unit)? = null,
@@ -1166,6 +1167,33 @@ open class Fingerprint private constructor(
         return queryAll().mapNotNull { matchOrNull(it) }
             .distinctBy(Match::method)
             .ifEmpty { null }
+    }
+
+    /** Returns each matching declaring class once, or null if no methods match. */
+    context(_: DexKitBridge)
+    fun matchAllClassesOrNull(): List<ClassData>? {
+        val classes = mutableMapOf<String, ClassData>()
+        for (method in queryAll()) {
+            val declaringClass = method.declaredClass ?: continue
+            val descriptor = declaringClass.descriptor
+            if (descriptor !in classes && matchOrNull(method) != null) {
+                classes[descriptor] = declaringClass
+            }
+        }
+        return classes.values.toList().ifEmpty { null }
+    }
+
+    context(_: DexKitBridge)
+    fun matchAllClasses(): List<ClassData> =
+        matchAllClassesOrNull() ?: error("No matching classes: $this")
+
+    context(_: DexKitBridge)
+    fun matchAllClasses(range: IntRange): List<ClassData> {
+        val classes = matchAllClassesOrNull().orEmpty()
+        check(classes.size in range) {
+            "Expected a number of matching classes in $range but instead found ${classes.size}: $this"
+        }
+        return classes
     }
 }
 

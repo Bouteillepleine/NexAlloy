@@ -4,7 +4,6 @@ import android.app.Application
 import app.morphe.extension.shared.Utils
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
-import io.github.libxposed.api.XposedInterface
 import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import io.github.libxposed.api.XposedModuleInterface.PackageReadyParam
@@ -19,7 +18,7 @@ class MainHook : XposedModule() {
     var targetPackageName: String? = null
 
     fun shouldHook(packageName: String): Boolean {
-        if (!patchesByPackage.containsKey(packageName)) return false
+        if (!appPatchesByPackage.containsKey(packageName)) return false
         if (targetPackageName == null) targetPackageName = packageName
         return targetPackageName == packageName
     }
@@ -35,6 +34,7 @@ class MainHook : XposedModule() {
         }
         if (!shouldHook(param.packageName)) return
         this.param = param
+        val patchInfo = appPatchesByPackage.getValue(param.packageName)
 
         val patchesReleaseVersion = if (param.packageName == "com.twitter.android") {
             BuildConfig.PIKO_PATCH_VERSION
@@ -49,6 +49,7 @@ class MainHook : XposedModule() {
             this.app = app
             if (isReVancedPatched(param)) {
                 Utils.showToastLong("NexAlloy does not work with an already-patched app")
+                hookAutomaticUpdateCheck()
                 return@inContext
             }
 
@@ -60,8 +61,29 @@ class MainHook : XposedModule() {
                 }
             }
 
-            val patches = patchesByPackage[param.packageName] ?: return@inContext
-            PatchExecutor(app, param, this).applyPatches(patches)
+            val supportedVersion = patchInfo.supportedVersion
+            val patchResult = runCatching { PatchExecutor(app, param, this).applyPatches(patchInfo) }
+                .onFailure { error ->
+                    if (supportedVersion == null ||
+                        (error !is Exception && error !is LinkageError)
+                    ) throw error
+                    XposedBridge.log(error)
+                }
+            val failedPatchNames = patchResult.getOrDefault(emptyList())
+            if (supportedVersion != null && (patchResult.isFailure || failedPatchNames.isNotEmpty()) &&
+                app.schedulePatchFailureDialog(patchInfo.appName, supportedVersion, failedPatchNames)
+            ) {
+                return@inContext
+            }
+            hookAutomaticUpdateCheck()
+        }
+    }
+
+    private fun hookAutomaticUpdateCheck() {
+        if (!modulePath.startsWith("/data/app/")) return
+        val prefs = getRemotePreferences("prefs")
+        if (!prefs.getBoolean("disable_auto_check_update", false)) {
+            UpdateChecker { prefs.getBoolean(CHECK_BETA_UPDATES, false) }.hookNewActivity()
         }
     }
 
@@ -80,22 +102,14 @@ class MainHook : XposedModule() {
 }
 
 context(xposed: XposedInterface)
-fun inContext(lpparam: PackageReadyParam, f: (Application) -> Unit) {
-    // An app without a custom Application subclass reports a null className; the framework
-    // instantiates android.app.Application for it.
+private fun inContext(lpparam: PackageReadyParam, onApplicationCreate: (Application) -> Unit) {
     val appClassName = lpparam.applicationInfo.className ?: Application::class.java.name
     val appClazz = XposedHelpers.findClass(appClassName, lpparam.classLoader)
     appClazz.getMethod("onCreate").hookMethod {
         before {
             val app = it.thisObject as Application
             Utils.setContext(app)
-            f(app)
-            if (modulePath.startsWith("/data/app/")) {
-                val prefs = xposed.getRemotePreferences("prefs")
-                if (!prefs.getBoolean("disable_auto_check_update", false)) {
-                    UpdateChecker { prefs.getBoolean(CHECK_BETA_UPDATES, false) }.hookNewActivity()
-                }
-            }
+            onApplicationCreate(app)
         }
     }
 }
