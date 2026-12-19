@@ -18,14 +18,21 @@ import app.morphe.extension.youtube.videoplayer.ShortsDownloadButton
 import de.robv.android.xposed.XC_MethodReplacement.returnConstant
 import io.github.nexalloy.callMethod
 import io.github.nexalloy.hookMethod
+import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.setExtensionIsPatchIncluded
 import io.github.nexalloy.morphe.shared.misc.downloads.FormatStreamProxy
+import io.github.nexalloy.morphe.shared.misc.downloads.ResolveCommandFingerprint
 import io.github.nexalloy.morphe.shared.misc.downloads.formatStreamInterfacePatch
+import io.github.nexalloy.morphe.shared.misc.downloads.offlineCommandDefaultInstance
+import io.github.nexalloy.morphe.shared.misc.proto.GeneratedRegistryFingerprint
+import io.github.nexalloy.morphe.shared.misc.proto.ProtobufClassParseByteArrayWithRegistryFingerprint
 import io.github.nexalloy.morphe.shared.misc.proto.hookElement
 import io.github.nexalloy.morphe.shared.misc.request.buildRequestPatch
 import io.github.nexalloy.morphe.shared.misc.request.hookBuildRequest
 import io.github.nexalloy.morphe.shared.misc.settings.preference.ListPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.NonInteractivePreference
+import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceCategory
+import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
 import io.github.nexalloy.morphe.shared.misc.settings.preference.SwitchPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.TextPreference
 import io.github.nexalloy.morphe.shared.misc.spoof.plainStreamRequestsPatch
@@ -39,6 +46,7 @@ import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.video.information.VideoInformationPatch
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
+import org.luckypray.dexkit.wrap.DexMethod
 
 val Downloads = patch(
     name = "Downloads",
@@ -60,8 +68,6 @@ val Downloads = patch(
 
     PreferenceScreen.DOWNLOADS.addPreferences(
         ListPreference("morphe_download_mode"),
-        SwitchPreference("morphe_shorts_download_flyout_button", summary = true),
-        SwitchPreference("morphe_feed_download_flyout_button", summary = true),
         // SwitchPreference("morphe_download_force_4k", summary = true),
         ListPreference(
             "morphe_download_audio_language",
@@ -77,13 +83,22 @@ val Downloads = patch(
             tag = ExportFolderPreference::class.java,
             selectable = true
         ),
-        SwitchPreference("morphe_external_downloader_overlay_button", summary = true),
         TextPreference(
             "morphe_external_downloader_name",
             tag = ExternalDownloaderPreference::class.java
         ),
         SwitchPreference("morphe_external_downloader_quick_menu", summary = true),
         SwitchPreference("morphe_external_downloader_mark_watched", summary = true),
+        PreferenceCategory(
+            key = "morphe_external_downloader_buttons_category",
+            titleKey = "morphe_buttons_category_title",
+            sorting = Sorting.UNSORTED,
+            preferences = setOf(
+                SwitchPreference("morphe_external_downloader_overlay_button", summary = true),
+                SwitchPreference("morphe_feed_download_flyout_button", summary = true),
+                SwitchPreference("morphe_shorts_download_flyout_button", summary = true)
+            )
+        )
     )
 
     addPlayerTopButton(PlayerButton.EXTERNAL_DOWNLOAD, ExternalDownloadButton::initializeTopButton)
@@ -194,15 +209,38 @@ val Downloads = patch(
         }
     }
 
-    // Unlock the qualities of the video, and save the video instead of showing the Premium upsell.
-    val offlineabilityDefault = ::offlineabilityDefaultInstance.field.get(null)!!
-    ::saveOfflineVideoMethod.hookMethod {
-        before {
-            InAppDownloadsPatch.unlockOfflineability(it.args[1])?.let { bytes ->
-                it.args[1] = parse(offlineabilityDefault, bytes)
-            }
+    /**
+     * Unlocks the qualities of the offlineability renderer passed to the save call of this fingerprint,
+     * which saves a video or a playlist and shows its quality picker. The renderer is the second
+     * argument, after the video or playlist ID. The call is changed instead of the called method,
+     * which can be an interface method.
+     *
+     * NexAlloy: scope each concrete implementation to the corresponding endpoint.
+     */
+    fun unlockOfflineability(caller: Fingerprint, saves: List<DexMethod>, defaultInstance: Any) {
+        for (save in saves) {
+            caller.hookMethod(scopedHook(save.toMethod()) {
+                before {
+                    if (innerDepth != 0) return@before
+                    InAppDownloadsPatch.unlockOfflineability(it.args[1])?.let { bytes ->
+                        it.args[1] = parse(defaultInstance, bytes)
+                    }
+                }
+            })
         }
     }
+
+    // Unlock the qualities of the playlist, so the quality picker offers the same qualities as a video download.
+    unlockOfflineability(
+        SaveOfflinePlaylistCallFingerprint, ::saveOfflinePlaylistMethods.dexMethodList,
+        ::playlistOfflineabilityDefaultInstance.field.get(null)!!
+    )
+
+    // Unlock the qualities of the video, and save the video instead of showing the Premium upsell.
+    unlockOfflineability(
+        SaveOfflineVideoCallFingerprint, ::saveOfflineVideoMethods.dexMethodList,
+        ::offlineabilityDefaultInstance.field.get(null)!!
+    )
 
     // Save the video instead of showing the Premium upsell of the offline upsell endpoint.
     val commandField = ::offlineUpsellCommandField.field

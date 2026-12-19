@@ -9,19 +9,24 @@ import app.morphe.extension.shared.ResourceUtils
 import app.morphe.extension.shared.Utils
 import app.morphe.extension.youtube.patches.VersionCheckPatch
 import app.morphe.extension.youtube.shared.NavigationBar
+import io.github.nexalloy.ScopedHook
 import io.github.nexalloy.createProxy
 import io.github.nexalloy.enumValueOf
 import io.github.nexalloy.morphe.youtube.misc.backgesture.addBackPressedHook
 import io.github.nexalloy.morphe.youtube.misc.backgesture.addPredictiveBackGestureHook
 import io.github.nexalloy.morphe.youtube.misc.backgesture.backGesturePatch
+import io.github.nexalloy.morphe.youtube.misc.playertype.PlayerTypeHook
 import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_28_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_35_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_43_or_greater
+import io.github.nexalloy.morphe.youtube.shared.ActionBarSearchResultsFingerprint
 import io.github.nexalloy.patch
 import io.github.nexalloy.scopedHook
 import org.luckypray.dexkit.wrap.DexMethod
 
 private val navigationButtonCreatedHooks = mutableListOf<(NavigationBar.NavigationButton, View) -> Unit>()
+private val searchViewHooks = mutableListOf<(Any, View?) -> Unit>()
 private val bottomBarContainerHooks = mutableListOf<(View) -> Unit>()
 private val browseResponseTabsHooks = mutableListOf<(List<Any>) -> List<Any>>()
 
@@ -34,6 +39,16 @@ private val browseResponseTabsHooks = mutableListOf<(List<Any>) -> List<Any>>()
  */
 fun addBrowseResponseTabsHook(hook: (List<Any>) -> List<Any>) {
     browseResponseTabsHooks.add(hook)
+}
+
+/**
+ * Calls the extension method with the page and the view it returns when the search page,
+ * where the query is typed, creates its view. The search page is made again every time it is opened.
+ *
+ * @param hook Receives the page and its view. The view can be null.
+ */
+fun addSearchViewHook(hook: (Any, View?) -> Unit) {
+    searchViewHooks.add(hook)
 }
 
 fun addBottomBarContainerHook(hook: (View) -> Unit) {
@@ -51,11 +66,15 @@ fun onNavigationTabCreated(button: NavigationBar.NavigationButton, tabView: View
 val NavigationBarHook = patch(
     description = "Hooks the active navigation or search bar.",
 ) {
-    dependsOn(backGesturePatch, VersionCheck)
+    dependsOn(
+        backGesturePatch,
+        PlayerTypeHook, // Required to detect the search bar in all situations.
+        VersionCheck
+    )
 
     // Hook the current navigation bar enum value. Note, the 'You' tab does not have an enum value.
     InitializeButtonsFingerprint.hookMethod(scopedHook(::getNavigationEnumMethod.member) {
-        after { NavigationBar.setLastAppNavigationEnum(it.result as Enum<*>) }
+        after { if (!it.hasThrowable()) NavigationBar.setLastAppNavigationEnum(it.result as Enum<*>?) }
     })
 
     if (is_21_35_or_greater) {
@@ -70,22 +89,22 @@ val NavigationBarHook = patch(
     }
 
     // Hook the creation of navigation tab views.
-    if (!is_21_43_or_greater) {
-        InitializeButtonsFingerprint.hookMethod(scopedHook(::pivotBarButtonsCreateDrawableViewFingerprint.member) {
-            after { NavigationBar.navigationTabLoaded(it.result as View) }
+    // NexAlloy: the drawable and integer factories delegate to the styled factory. Report only
+    // the outer call from InitializeButtons, which owns the pending navigation enum.
+    val tabCreation = ScopedHook()
+    fun hookTabFactory(factory: java.lang.reflect.Member, loaded: (View) -> Unit) {
+        tabCreation.hookInnerMethod(factory, {}, {
+            if (innerDepth == 0 && !it.hasThrowable()) loaded(it.result as View)
         })
     }
-
-//    if (!is_20_28_or_greater) {
-//        // TODO
-//    }
-
-    InitializeButtonsFingerprint.hookMethod(
-        scopedHook(
-            PivotBarButtonsCreateResourceStyledViewFingerprint.member
-        ) {
-            after { NavigationBar.navigationImageResourceTabLoaded(it.result as View) }
-        })
+    if (!is_21_43_or_greater) {
+        hookTabFactory(PivotBarButtonsCreateDrawableViewFingerprint.member, NavigationBar::navigationTabLoaded)
+    }
+    if (!is_20_28_or_greater) {
+        hookTabFactory(PivotBarButtonsCreateResourceIntViewFingerprint.member, NavigationBar::navigationTabLoaded)
+    }
+    hookTabFactory(PivotBarButtonsCreateResourceStyledViewFingerprint.member, NavigationBar::navigationImageResourceTabLoaded)
+    InitializeButtonsFingerprint.hookMethod(tabCreation)
 
     InitializeBottomBarContainerFingerprint.hookMethod(scopedHook(
         ::bottomBarContainerListenerMethod.method
@@ -99,27 +118,59 @@ val NavigationBarHook = patch(
         }
     })
 
-    val selectedTab = ThreadLocal<View>()
-    PivotBarButtonsViewSetSelectedFingerprint.hookMethod {
-        before { selectedTab.remove() }
-        after { selectedTab.get()?.let { NavigationBar.navigationTabSelected(it, true) } }
-    }
-
+    // Hook the selected navigation tab.
     PivotBarButtonsViewSetSelectedFingerprint.hookMethod(scopedHook(::pivotBarButtonsViewSetSelectedSubFingerprint.member) {
         after {
-            // `setSelect` dispatch to subviews, we need to wait for the root view.
-            val isSelected = it.args[0] as Boolean
-            if (isSelected) {
-                selectedTab.set(it.thisObject as View)
+            // setSelected dispatches to child views. Only the outer call belongs to the tab.
+            if (innerDepth == 0 && !it.hasThrowable()) {
+                NavigationBar.navigationTabSelected(it.thisObject as View, it.args[0] as Boolean)
             }
         }
     })
 
+    // Hook the selected tab of pages with tabs. Needed to detect the Subscriptions tab
+    // at the top of Home, with the A/B layout that moves Subscriptions from the navigation bar.
+    if (is_21_35_or_greater) {
+        // NexAlloy: read the identifier at the call immediately after the field read.
+        TabListControllerTabSelectedFingerprint.hookMethod(scopedHook(::selectedBrowseTabIdentifierMethod.method) {
+            before {
+                if (innerDepth == 0) NavigationBar.browseTabSelected(outerParam.thisObject, it.args[0] as String?)
+            }
+        })
+    }
+
     // Hook onto navigation bar touches. Needed to detect a tap on the selected
-    // navigation button closes the search, as the button is not selected again.
+    // navigation button closes the search, as the button is not selected again,
+    // and to keep the navigation bar the replaced raw coordinates below are relative to.
     PivotBarDispatchTouchEventFingerprint.hookMethod {
         before {
-            NavigationBar.navigationBarTouched(it.args[0] as? MotionEvent)
+            NavigationBar.navigationBarTouched(it.thisObject as View, it.args[0] as MotionEvent)
+        }
+    }
+
+    // The navigation bar finds the button under a touch from the raw coordinates of the touch,
+    // which are wrong in a scaled window, such as the floating window of some devices.
+    // Replace them with coordinates found from the touch relative to the navigation bar.
+    // NexAlloy: only intercept reads of the gesture's own event.
+    val gestures = listOf(
+        PivotBarGestureSingleTapUpFingerprint, PivotBarGestureShowPressFingerprint,
+        PivotBarLongPressButtonFingerprint, PivotBarDispatchScrollFingerprint
+    )
+    for ((axis, coordinate) in listOf("getRawX" to NavigationBar::getTouchRawX, "getRawY" to NavigationBar::getTouchRawY)) {
+        val raw = MotionEvent::class.java.getMethod(axis)
+        val hook = scopedHook(raw) {
+            before {
+                if (innerDepth == 0 && it.thisObject === outerParam.args[0]) {
+                    it.result = coordinate(it.thisObject as MotionEvent)
+                }
+            }
+        }
+        gestures.forEach { it.hookMethod(hook) }
+    }
+
+    SearchFragmentOnCreateViewFingerprint.hookMethod {
+        after {
+            if (!it.hasThrowable()) searchViewHooks.forEach { hook -> hook(it.thisObject, it.result as View?) }
         }
     }
 
@@ -129,14 +180,14 @@ val NavigationBarHook = patch(
     addPredictiveBackGestureHook(NavigationBar::onBackInvoked)
 
     // Hook the search bar.
-    DexMethod("Landroid/view/LayoutInflater;->inflate(ILandroid/view/ViewGroup;)Landroid/view/View;").hookMethod {
-        after {
-            val layout = Utils.getContext().resources.getResourceName(it.args[0] as Int)
-            if (layout.contains("/action_bar_search_results_view_")) {
-                NavigationBar.searchBarResultsViewLoaded(it.result as View)
-            }
-        }
-    }
+    // Two different layouts are used at the hooked code.
+    // Insert before the first ViewGroup method call after inflating,
+    // so this works regardless which layout is used.
+    ActionBarSearchResultsFingerprint.hookMethod(scopedHook(
+        View::class.java.getMethod("setLayoutDirection", Int::class.javaPrimitiveType)
+    ) {
+        before { if (innerDepth == 0) NavigationBar.searchBarResultsViewLoaded(it.thisObject as View) }
+    })
 
     // Hook the back button visibility.
     ToolbarLayoutFingerprint.hookMethod(scopedHook(DexMethod("Landroid/view/ViewGroup;->findViewById(I)Landroid/view/View;").toMember()) {

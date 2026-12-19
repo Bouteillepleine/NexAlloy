@@ -20,11 +20,11 @@ import io.github.nexalloy.morphe.opcode
 import io.github.nexalloy.morphe.opcodeEnum
 import io.github.nexalloy.morphe.resourceLiteral
 import io.github.nexalloy.morphe.shared.FormatStreamModelToStringFingerprint
+import io.github.nexalloy.morphe.shared.misc.downloads.offlineSaveMethods
+import io.github.nexalloy.morphe.shared.misc.proto.defaultInstance
 import io.github.nexalloy.morphe.string
 import io.github.nexalloy.morphe.youtube.shared.VideoStreamingDataToStringFingerprint
 import java.lang.reflect.Modifier
-import org.luckypray.dexkit.DexKitBridge
-import org.luckypray.dexkit.result.ClassData
 
 internal object OfflineVideoEndpointFingerprint : Fingerprint(
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
@@ -74,25 +74,6 @@ internal object SaveOfflineVideoCallFingerprint : Fingerprint(
             returnType = "V"
         )
     )
-)
-
-/**
- * Resolves a command with the first command mapping that supports it.
- */
-internal object ResolveCommandFingerprint : Fingerprint(
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
-    returnType = "V",
-    parameters = listOf("L", "Ljava/util/Map;"),
-    filters = listOf(
-        anyInstruction(
-            string("Unknown command not resolved"), // 20.x
-            string("Unknown command not resolved %s") // 21.x
-        )
-    ),
-    custom = {
-        addAnyOf { addEqString("Unknown command not resolved") }
-        addAnyOf { addEqString("Unknown command not resolved %s") }
-    }
 )
 
 /**
@@ -177,8 +158,8 @@ internal object PlayerResponseGetterFingerprint : Fingerprint(
     parameters = { emptyList() }
 )
 
-internal val saveOfflineVideoMethod = findMethodDirect {
-    SaveOfflineVideoCallFingerprint.instructionMatches.first().instruction.methodRef!!
+internal val saveOfflineVideoMethods = findMethodListDirect {
+    SaveOfflineVideoCallFingerprint.offlineSaveMethods()
 }
 
 internal val offlineUpsellCommandField = findFieldDirect {
@@ -196,48 +177,8 @@ internal val offlinePlayerResponseFactoryMethods = findMethodListDirect {
     }.map { it.methodRef!! }.distinctBy { it.descriptor }.also { check(it.isNotEmpty()) }
 }
 
-@SkipTest
-internal object ProtobufClassParseByteArrayFingerprint : Fingerprint(
-    name = "parseFrom",
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-    returnType = "L",
-    parameters = listOf("L", "[B"),
-    filters = listOf(
-        fieldAccess(
-            opcode = Opcode.SGET_OBJECT,
-            definingClass = "Lcom/google/protobuf/ExtensionRegistryLite;",
-            type = "Lcom/google/protobuf/ExtensionRegistryLite;"
-        )
-    )
-)
-
-internal object ProtobufClassParseByteArrayWithRegistryFingerprint : Fingerprint(
-    classFingerprint = ProtobufClassParseByteArrayFingerprint,
-    name = "parseFrom",
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-    returnType = "L",
-    parameters = listOf("L", "[B", "Lcom/google/protobuf/ExtensionRegistryLite;")
-)
-
-internal object GeneratedRegistryFingerprint : Fingerprint(
-    definingClass = "Lcom/google/protobuf/ExtensionRegistryLite;",
-    name = "getGeneratedRegistry",
-    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
-    returnType = "Lcom/google/protobuf/ExtensionRegistryLite;",
-    parameters = emptyList()
-)
-
-context(bridge: DexKitBridge)
-private fun defaultInstance(type: ClassData) = type.fields.single {
-    Modifier.isStatic(it.modifiers) && Modifier.isFinal(it.modifiers) && it.type.descriptor == type.descriptor
-}
-
-internal val offlineCommandDefaultInstance = findFieldDirect {
-    defaultInstance(ResolveCommandFingerprint().paramTypes.first())
-}
-
 internal val offlineabilityDefaultInstance = findFieldDirect {
-    defaultInstance(saveOfflineVideoMethod().paramTypes[1])
+    defaultInstance(saveOfflineVideoMethods().first().paramTypes[1])
 }
 
 internal val offlineUpsellDefaultInstance = findFieldDirect {
@@ -267,6 +208,41 @@ internal object OfflinePlaylistEndpointFingerprint : Fingerprint(
         addAnyOf { addEqString("Unsupported Offline Playlist Action: %d") }
     }
 )
+
+/**
+ * Matches the offline playlist endpoint method, to find the call that saves a playlist with its offlineability
+ * renderer. The quality picker of the playlist is shown by the called method.
+ */
+internal object SaveOfflinePlaylistCallFingerprint : Fingerprint(
+    classFingerprint = OfflinePlaylistEndpointFingerprint,
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "V",
+    parameters = listOf(
+        "L",
+        "Ljava/util/Map;",
+        "Ljava/lang/String;",
+        "L",
+    ),
+    filters = listOf(
+        methodCall(
+            parameters = listOf(
+                "Ljava/lang/String;", // Playlist ID
+                "L", // Offlineability renderer
+                "L",
+                "L"
+            ),
+            returnType = "V"
+        )
+    )
+)
+
+internal val saveOfflinePlaylistMethods = findMethodListDirect {
+    SaveOfflinePlaylistCallFingerprint.offlineSaveMethods()
+}
+
+internal val playlistOfflineabilityDefaultInstance = findFieldDirect {
+    defaultInstance(saveOfflinePlaylistMethods().first().paramTypes[1])
+}
 
 /**
  * Updates the offline state of a saved video with the state of the 'player/refresh' response.
