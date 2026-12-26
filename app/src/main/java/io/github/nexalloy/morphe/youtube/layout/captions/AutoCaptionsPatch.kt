@@ -22,6 +22,7 @@ val AutoCaptions = patch(
     description = "Adds an option to disable captions from being automatically enabled.",
 ) {
     dependsOn(
+        captionsPatch,
         VersionCheck,
         PlayerTypeHook,
         startVideoInformerPatch,
@@ -31,6 +32,7 @@ val AutoCaptions = patch(
     PreferenceScreen.CAPTIONS.addPreferences(
         PreferenceCategory(
             key = "morphe_caption_visibility_group",
+            dependency = CAPTIONS_ENABLED,
             sorting = Sorting.UNSORTED,
             preferences = setOf(
                 ListPreference("morphe_auto_captions_style", tag = CaptionVisibilityPreference::class.java),
@@ -40,7 +42,6 @@ val AutoCaptions = patch(
                 //         "morphe_caption_known_audio_languages",
                 //         tag = KnownCaptionLanguagesPreference::class.java,
                 //         selectable = true,
-                //         summaryKey = "morphe_caption_known_audio_languages_summary",
                 //     )
                 // },
             )
@@ -57,10 +58,9 @@ val AutoCaptions = patch(
     }
     installViewerCaptionCommands(playerScope)
 
-    val reason = ::captionSelectionReasonField.field
     val forced = ::forcedCaptionTrackField.field
     val owners = ::forcedCaptionOwnerFields.fieldList
-    SubtitleManagerFingerprint.hookMethod {
+    SubtitleManagerForcedTrackFingerprint.hookMethod {
         before {
             val owner = owners.fold(it.thisObject) { value, field -> value?.let(field::get) }
             if (owner != null) {
@@ -82,6 +82,7 @@ val AutoCaptions = patch(
         }
     }
 
+    val reason = ::captionSelectionReasonField.field
     SubtitleManagerFingerprint.hookMethod(scopedHook(::subtitleTrackIsDisableOptionMethod.method) {
         after {
             if (it.hasThrowable() || outerParam.getObjectExtra("autoCaptionsHandled") == true) return@after

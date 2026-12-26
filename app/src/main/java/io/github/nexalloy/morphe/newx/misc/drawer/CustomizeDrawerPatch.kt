@@ -12,7 +12,6 @@ import app.morphe.extension.newx.misc.DrawerCatalog
 import app.morphe.extension.newx.misc.DrawerItemFilter
 import app.morphe.extension.newx.settings.PikoSettingsIcon
 import io.github.nexalloy.morphe.newx.settings.DrawerFooterRow
-import io.github.nexalloy.morphe.newx.settings.DrawerMenuRow
 import io.github.nexalloy.morphe.newx.settings.newXToggle
 import io.github.nexalloy.patch
 
@@ -42,7 +41,7 @@ internal val CustomizeDrawer = patch(
 
 internal fun registerDrawerSettings(context: Context) {
     SettingsRegistry.registerCategory(
-        NAVIGATION, "piko_newx_category_navigation_title", "piko_newx_category_navigation_summary",
+        NAVIGATION, "piko_newx_category_navigation_title", null,
         "ic_vector_menu", 500,
     )
     SettingsRegistry.registerCustomScreen(

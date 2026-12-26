@@ -5,10 +5,15 @@ import io.github.nexalloy.morphe.Fingerprint
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterImmediately
 import io.github.nexalloy.morphe.InstructionLocation.MatchAfterWithin
 import io.github.nexalloy.morphe.Opcode
+import io.github.nexalloy.morphe.anyInstruction
 import io.github.nexalloy.morphe.fieldAccess
+import io.github.nexalloy.morphe.findFieldDirect
 import io.github.nexalloy.morphe.findMethodDirect
+import io.github.nexalloy.morphe.indexOfFirstInstructionReversedOrThrow
+import io.github.nexalloy.morphe.literal
 import io.github.nexalloy.morphe.methodCall
 import io.github.nexalloy.morphe.opcode
+import io.github.nexalloy.morphe.opcodeEnum
 import io.github.nexalloy.morphe.youtube.misc.navigation.SearchResultsFragmentOnCreateViewFingerprint
 
 /**
@@ -151,24 +156,58 @@ internal val searchResultsListSetPaddingMethod = findMethodDirect {
 @get:RequireAppVersion(maxVersion = "21.46.000")
 internal val pageBottomMarginConstructor = findMethodDirect {
     val match = PageBottomMarginLegacyFingerprint.match()
-    match.method.instructions.drop(match.instructionMatches.last().index + 1).first {
-        it.methodRef?.name == "<init>" &&
-                it.methodRef?.paramTypes?.map { it.descriptor } == listOf("I", "I", "[B")
+    val inset = match.instructionMatches.last()
+    val constructor = methodCall(
+        opcodes = listOf(Opcode.INVOKE_DIRECT, Opcode.INVOKE_DIRECT_RANGE),
+        name = "<init>",
+        parameters = listOf("I", "I", "[B")
+    )
+    match.method.instructions.single {
+        constructor.matches(match.method, it) &&
+            inset.instruction in match.method.registerFlow.sourcesAt(it, it.register(1))
     }.methodRef!!
 }
 
 @get:RequireAppVersion(maxVersion = "21.46.000")
 internal val pageKeyboardInsetsMethod = findMethodDirect {
     val match = PageBottomMarginLegacyFingerprint.match()
-    val instructions = match.method.instructions
-    // The keyboard branch reads the window insets (or the height directly in newer versions).
-    // Exclude the boolean visibility check, also called before the branch in 20.26.
-    instructions.subList(
-        match.instructionMatches[1].index + 1,
-        match.instructionMatches.last().index
-    ).last {
-        it.opcode in listOf(Opcode.INVOKE_STATIC.opCode, Opcode.INVOKE_STATIC_RANGE.opCode) &&
-                it.methodRef?.paramTypes?.map { it.descriptor } == listOf("Landroid/view/View;") &&
-                it.methodRef?.returnType?.descriptor != "Z"
+    val insetIndex = match.instructionMatches.last().index
+    val keyboardBranchIndex = match.method.indexOfFirstInstructionReversedOrThrow(insetIndex) {
+        opcodeEnum == Opcode.IF_EQZ && branchTargets.single() == insetIndex
+    }
+
+    // NexAlloy: only the fall-through branch reads the window insets or the keyboard height.
+    val staticCalls = listOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE)
+    val keyboardInsets = anyInstruction(
+        methodCall(opcodes = staticCalls, parameters = listOf("Landroid/view/View;"), returnType = "L"),
+        methodCall(opcodes = staticCalls, parameters = listOf("Landroid/view/View;"), returnType = "I")
+    )
+    match.method.instructions.subList(keyboardBranchIndex + 1, insetIndex).single {
+        keyboardInsets.matches(match.method, it)
     }.methodRef!!
+}
+
+/**
+ * 21.30+ Creates the list of a page. The feature flag gives the list one padding for the navigation bar
+ * and the filter bar together.
+ */
+@RequireAppVersion(minVersion = "21.30.000")
+internal object PageListCreationFingerprint : Fingerprint(
+    filters = listOf(
+        literal(45708229L),
+        // If the page has no room for the navigation bar.
+        opcode(Opcode.IF_NEZ, location = MatchAfterWithin(30)),
+        methodCall(
+            definingClass = "Landroid/support/v7/widget/RecyclerView;",
+            name = "addOnAttachStateChangeListener",
+            location = MatchAfterWithin(40)
+        )
+    )
+)
+
+@get:RequireAppVersion(minVersion = "21.30.000")
+internal val pageListWithoutRoomField = findFieldDirect {
+    val match = PageListCreationFingerprint.match()
+    val branch = match.instructionMatches[1].instruction
+    match.method.registerFlow.sourceAt(branch, branch.register(0))!!.fieldRef!!
 }

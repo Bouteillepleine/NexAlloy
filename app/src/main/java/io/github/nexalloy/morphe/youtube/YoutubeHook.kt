@@ -33,6 +33,7 @@ import io.github.nexalloy.morphe.youtube.layout.dearrow.deArrowPatch
 import io.github.nexalloy.morphe.youtube.layout.flyout.addToQueuePatch
 import io.github.nexalloy.morphe.youtube.layout.hide.general.HideLayoutComponents
 import io.github.nexalloy.morphe.youtube.layout.hide.shorts.HideShortsComponents
+import io.github.nexalloy.morphe.youtube.layout.hide.signintotvpopup.disableSignInToTVPopupPatch
 import io.github.nexalloy.morphe.youtube.layout.returnyoutubedislike.returnYouTubeDislikePatch
 import io.github.nexalloy.morphe.youtube.layout.sharesheet.openSystemShareSheetPatch
 import io.github.nexalloy.morphe.youtube.layout.shortsnoresume.DisableShortsResumingOnStartup
@@ -69,11 +70,14 @@ val ExtensionHook = patch(name = "<ExtensionHook>") {
 private val overrides = mutableMapOf<Long, (Boolean) -> Boolean>()
 
 fun insertLiteralOverride(id: Long, override: Boolean = false) {
-    overrides[id] = { override }
+    insertLiteralOverride(id) { override }
 }
 
 fun insertLiteralOverride(id: Long, override: (Boolean) -> Boolean) {
-    overrides[id] = override
+    // Morphe inserts each override directly after move-result, so the newest runs first.
+    overrides.merge(id, override) { previous, added ->
+        { original -> previous(added(original)) }
+    }
 }
 
 val FeatureOverride = patch {
@@ -87,10 +91,10 @@ val FeatureOverride = patch {
         method.hookMethod {
             priority = XposedInterface.PRIORITY_DEFAULT - 1
             after {
+                if (it.hasThrowable()) return@after
                 val id = it.args.atLast(2) as Long
-                val orig = it.result as Boolean
                 val match = overrides[id] ?: return@after
-                it.result = match(orig)
+                it.result = match(it.result as Boolean)
             }
         }
     }
@@ -98,6 +102,8 @@ val FeatureOverride = patch {
 
 val YouTubePatches = arrayOf(
     ExtensionHook,
+    // Return YouTube Dislike caches whether Force RenderNext is included.
+    EnableDebugging,
     BackgroundPlayback,
     changeHeaderPatch,
     SanitizeSharingLinks,
@@ -110,6 +116,7 @@ val YouTubePatches = arrayOf(
     postImageDownloadPatch,
     postTranslatePatch,
     HideShortsComponents,
+    disableSignInToTVPopupPatch,
     DisableShortsResumingOnStartup,
     NavigationBar,
     SwipeControls,
@@ -120,7 +127,6 @@ val YouTubePatches = arrayOf(
     AutoCaptions,
     captionsInPipPatch,
     transcriptSearchPatch,
-    EnableDebugging,
     ForceOriginalAudio,
     DisableVideoCodecs,
     deArrowPatch,

@@ -28,6 +28,7 @@ import io.github.nexalloy.morphe.music.misc.playservice.versionCheckPatch
 import io.github.nexalloy.morphe.music.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.music.misc.toolbar.MusicActivityOnCreateOptionsMenuFingerprint
 import io.github.nexalloy.morphe.music.misc.toolbar.ToolbarServerButtonsFingerprint
+import io.github.nexalloy.morphe.shared.misc.proto.parseWithRegistry
 import io.github.nexalloy.morphe.shared.misc.settings.preference.NonInteractivePreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceCategory
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceScreenPreference
@@ -59,6 +60,7 @@ val navigationBarPatch = patch(
                         SwitchPreference("morphe_music_hide_navigation_bar_explore_button"),
                         SwitchPreference("morphe_music_hide_navigation_bar_library_button"),
                         SwitchPreference("morphe_music_hide_navigation_bar_upgrade_button"),
+                        SwitchPreference("morphe_music_restore_navigation_bar_samples_tab", summary = true),
                         SwitchPreference("morphe_music_show_navigation_bar_downloads_button"),
                         SwitchPreference("morphe_music_show_navigation_bar_settings_button", titleKey = "morphe_show_settings_button_title"),
                         SwitchPreference("morphe_music_show_navigation_bar_settings_button_type", titleKey = "morphe_show_settings_button_type_title", summary = true),
@@ -97,10 +99,7 @@ val navigationBarPatch = patch(
                 //         ),
                 //         SwitchPreference("morphe_music_navigation_bar_glass_full_width", summary = true),
                 //         SwitchPreference("morphe_music_navigation_bar_glass_round", summary = true),
-                //         NonInteractivePreference(
-                //             key = "morphe_music_navigation_bar_glass_blur",
-                //             tag = SeekBarPreference::class.java
-                //         ),
+                //         seekBarPreference("morphe_music_navigation_bar_glass_blur"),
                 //         SwitchPreference("morphe_music_navigation_bar_glass_light", summary = true),
                 //         SwitchPreference("morphe_music_navigation_bar_glass_album_tint", summary = true),
                 //         SwitchPreference("morphe_music_navigation_bar_glass_hide_indicator", summary = true)
@@ -123,10 +122,9 @@ val navigationBarPatch = patch(
     //         tag = app.morphe.extension.music.settings.preference.MusicGlassMiniplayerPreference::class.java,
     //         selectable = true
     //     ),
-    //     NonInteractivePreference(
-    //         key = "morphe_music_miniplayer_glass_blur",
-    //         titleKey = "morphe_music_navigation_bar_glass_blur_title",
-    //         tag = app.morphe.extension.shared.settings.preference.SeekBarPreference::class.java
+    //     seekBarPreference(
+    //         "morphe_music_miniplayer_glass_blur",
+    //         titleKey = "morphe_music_navigation_bar_glass_blur_title"
     //     ),
     //     SwitchPreference(
     //         "morphe_music_miniplayer_glass_light",
@@ -179,7 +177,7 @@ val navigationBarPatch = patch(
         }
     })
 
-    // Region for the Downloads and Settings buttons in the navigation bar.
+    // Region for the Samples, Downloads and Settings buttons in the navigation bar.
     // The buttons are created with the factory of the buttons shown before the guide response is loaded.
     val factory = ::navigationButtonFactory.method
     check(factory.parameterTypes[2] == iconTypeLookup.returnType)
@@ -187,6 +185,9 @@ val navigationBarPatch = patch(
     val staticFactory = Modifier.isStatic(factory.modifiers)
     val ownerField = ::navigationButtonOwnerField.field
     val buttonList = ::navigationButtonModelListField.field
+
+    // The endpoint of the Samples button is an extension of its command, which is kept only with the registry.
+    val parse = parseWithRegistry()
 
     // NexAlloy: the renderer copies this list into the navigation bar before creating the tabs.
     // Restore the model afterwards so rendering it again cannot append duplicate buttons.
@@ -198,7 +199,7 @@ val navigationBarPatch = patch(
             // The fields of the enum constants are obfuscated, so the icon type is found by its value.
             val sorted = NavigationBarPatch.addNavigationButtons({ browseId, label, iconType ->
                 factory(owner, browseId, label, iconTypeLookup(null, iconType))
-            }, buttons.orEmpty())
+            }, buttons.orEmpty(), parse)
             it.setObjectExtra("navigationButtons", model to buttons)
             buttonList.set(model, sorted)
         }

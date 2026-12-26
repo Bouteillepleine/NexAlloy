@@ -3,6 +3,10 @@
 package io.github.nexalloy.morphe.youtube.layout.hide.general
 
 import android.graphics.drawable.Drawable
+import android.text.SpannableString
+import android.text.StaticLayout
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
@@ -11,17 +15,17 @@ import android.widget.ImageView
 import android.widget.TextView
 import app.morphe.extension.shared.ResourceUtils.getDimenIdentifier
 import app.morphe.extension.shared.ResourceUtils.getIdIdentifier
+import app.morphe.extension.shared.patches.components.ContextInterface
 import app.morphe.extension.shared.ResourceUtils.getLayoutIdentifier
 import app.morphe.extension.shared.patches.components.LithoFilterPatch
-import app.morphe.extension.shared.settings.preference.BulletPointPreference
 import app.morphe.extension.shared.settings.preference.BulletPointSwitchPreference
-import app.morphe.extension.shared.settings.preference.SeekBarPreference
 import app.morphe.extension.youtube.patches.UnwatchedChannelButton
 import app.morphe.extension.youtube.patches.UnwatchedVideosButton
 import app.morphe.extension.youtube.patches.components.CommentsFilter
 import app.morphe.extension.youtube.patches.components.CustomFilter
 import app.morphe.extension.youtube.patches.components.DescriptionComponentsFilter
 import app.morphe.extension.youtube.patches.components.ExploreMenuFilter
+import app.morphe.extension.youtube.patches.components.FeedTitlePatch
 import app.morphe.extension.youtube.patches.components.KeywordContentFilter
 import app.morphe.extension.youtube.patches.components.LayoutComponentsFilter
 import app.morphe.extension.youtube.patches.components.VideoDurationFilter
@@ -32,7 +36,8 @@ import app.morphe.extension.youtube.patches.spans.SearchLinksFilter
 import app.morphe.extension.youtube.settings.preference.FilterNamesPreference
 import app.morphe.extension.youtube.settings.preference.HTMLPreference
 import app.morphe.extension.youtube.settings.preference.KeywordContentStatsPreferenceCategory
-import com.google.protobuf.CodedInputStream
+import io.github.nexalloy.PatchExecutor
+import io.github.nexalloy.ScopedHook
 import io.github.nexalloy.hookMethod
 import io.github.nexalloy.morphe.setExtensionIsPatchIncluded
 import io.github.nexalloy.morphe.shared.layout.comments.hookCommentsInfoButton
@@ -44,6 +49,8 @@ import io.github.nexalloy.morphe.shared.misc.proto.hookElement
 import io.github.nexalloy.morphe.shared.misc.settings.preference.InputType
 import io.github.nexalloy.morphe.shared.misc.settings.preference.ListPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.NonInteractivePreference
+import io.github.nexalloy.morphe.shared.misc.settings.preference.bulletPointPreference
+import io.github.nexalloy.morphe.shared.misc.settings.preference.seekBarPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceCategory
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceScreenPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.PreferenceScreenPreference.Sorting
@@ -55,15 +62,20 @@ import io.github.nexalloy.morphe.shared.misc.settings.preference.switchesDialogP
 import io.github.nexalloy.morphe.shared.misc.spans.addSpanFilter
 import io.github.nexalloy.morphe.shared.misc.spans.inclusiveSpanPatch
 import io.github.nexalloy.morphe.shared.misc.textcomponent.hookLithoSpannableString
+import io.github.nexalloy.morphe.shared.misc.textcomponent.hookSpannableStringResult
 import io.github.nexalloy.morphe.shared.misc.textcomponent.lithoSpannableStringPatch
-import io.github.nexalloy.morphe.shared.misc.textcomponent.textComponentPatch
 import io.github.nexalloy.morphe.youtube.insertLiteralOverride
 import io.github.nexalloy.morphe.youtube.layout.hide.shelves.HideHorizontalShelves
+import io.github.nexalloy.morphe.youtube.layout.originaltitles.hookCompactVideoTitle
+import io.github.nexalloy.morphe.youtube.layout.originaltitles.hookPlaylistPanelVideoTitle
 import io.github.nexalloy.morphe.youtube.misc.aislist.aiSListPatch
 import io.github.nexalloy.morphe.youtube.misc.engagement.EngagementPanelHook
+import io.github.nexalloy.morphe.youtube.misc.fix.videoactionbar.lithoLayoutParams
+import io.github.nexalloy.morphe.youtube.misc.fix.videoactionbar.lithoLayoutText
 import io.github.nexalloy.morphe.youtube.misc.litho.filter.LithoFilter
 import io.github.nexalloy.morphe.youtube.misc.litho.node.TreeNodeElementHook
 import io.github.nexalloy.morphe.youtube.misc.litho.rendernext.hookRenderNextSpannableString
+import io.github.nexalloy.morphe.youtube.misc.litho.rendernext.hookRenderNextTouch
 import io.github.nexalloy.morphe.youtube.misc.litho.rendernext.renderNextHookPatch
 import io.github.nexalloy.morphe.youtube.misc.navigation.NavigationBarHook
 import io.github.nexalloy.morphe.youtube.misc.navigation.addBrowseIdHook
@@ -73,16 +85,20 @@ import io.github.nexalloy.morphe.youtube.misc.navigation.browseIdHookPatch
 import io.github.nexalloy.morphe.youtube.misc.playservice.VersionCheck
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_20_31_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_11_or_greater
+import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_13_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_23_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_25_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_35_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_46_or_greater
 import io.github.nexalloy.morphe.youtube.misc.playservice.is_21_49_or_greater
 import io.github.nexalloy.morphe.youtube.misc.proto.elementProtoParserHookPatch
+import io.github.nexalloy.morphe.youtube.misc.proto.entityPayloadHookPatch
+import io.github.nexalloy.morphe.youtube.misc.proto.hookEntityPayload
 import io.github.nexalloy.morphe.youtube.misc.sectionlist.sectionListHookPatch
 import io.github.nexalloy.morphe.youtube.misc.settings.PreferenceScreen
 import io.github.nexalloy.morphe.youtube.misc.toolbar.hookToolBar
 import io.github.nexalloy.morphe.youtube.misc.toolbar.toolBarHookPatch
+import io.github.nexalloy.morphe.youtube.shared.overrideRelatedVideoOverlay
 import io.github.nexalloy.morphe.youtube.video.speed.custom.TapAndHoldSpeedFingerprint
 import io.github.nexalloy.new
 import io.github.nexalloy.patch
@@ -105,9 +121,9 @@ val HideLayoutComponents = patch(
         VersionCheck,
         HideHorizontalShelves,
         elementProtoParserHookPatch,
+        entityPayloadHookPatch,
         TreeNodeElementHook,
         inclusiveSpanPatch,
-        textComponentPatch,
         lithoSpannableStringPatch,
         renderNextHookPatch,
     )
@@ -247,6 +263,7 @@ val HideLayoutComponents = patch(
 
     if (is_20_31_or_greater) {
         PreferenceScreen.FEED.addPreferences(
+        SwitchPreference("morphe_show_full_feed_titles", summary = true),
             PreferenceScreenPreference(
                 key = "morphe_explore_menu_screen",
                 sorting = Sorting.UNSORTED,
@@ -297,11 +314,7 @@ val HideLayoutComponents = patch(
             sorting = Sorting.UNSORTED,
             preferences = setOf(
                 SwitchPreference("morphe_hide_watched_videos", summary = true),
-                NonInteractivePreference(
-                    key = "morphe_watched_video_percentage",
-                    tag = SeekBarPreference::class.java,
-                    selectable = true
-                ),
+                seekBarPreference("morphe_watched_video_percentage", selectable = true),
                 SwitchPreference("morphe_unwatched_videos_button", summary = true),
                 switchesDialogPreference(
                     key = "morphe_unwatched_videos_screens",
@@ -315,11 +328,7 @@ val HideLayoutComponents = patch(
                 screenInfoPreferenceCategory(
                     key = "morphe_unwatched_videos_about_category",
                     preferences = setOf(
-                        NonInteractivePreference(
-                            key = "morphe_unwatched_videos_about",
-                            titleKey = null,
-                            tag = BulletPointPreference::class.java
-                        )
+                        bulletPointPreference("morphe_unwatched_videos_about")
                     )
                 )
             )
@@ -350,11 +359,7 @@ val HideLayoutComponents = patch(
                 screenInfoPreferenceCategory(
                     key = "morphe_hide_keyword_content_about_category",
                     preferences = setOf(
-                        NonInteractivePreference(
-                            key = "morphe_hide_keyword_content_about",
-                            titleKey = null,
-                            tag = BulletPointPreference::class.java
-                        ),
+                        bulletPointPreference("morphe_hide_keyword_content_about"),
                         NonInteractivePreference(
                             key = "morphe_hide_keyword_content_about_whole_words",
                             tag = HTMLPreference::class.java
@@ -381,11 +386,7 @@ val HideLayoutComponents = patch(
                 screenInfoPreferenceCategory(
                     key = "morphe_hide_videos_by_views_about_category",
                     preferences = setOf(
-                        NonInteractivePreference(
-                            key = "morphe_hide_videos_by_views_about",
-                            titleKey = null,
-                            tag = BulletPointPreference::class.java
-                        )
+                        bulletPointPreference("morphe_hide_videos_by_views_about")
                     )
                 )
             )
@@ -408,11 +409,7 @@ val HideLayoutComponents = patch(
                 screenInfoPreferenceCategory(
                     key = "morphe_hide_videos_by_duration_about_category",
                     preferences = setOf(
-                        NonInteractivePreference(
-                            key = "morphe_hide_videos_by_duration_about",
-                            titleKey = null,
-                            tag = BulletPointPreference::class.java
-                        )
+                        bulletPointPreference("morphe_hide_videos_by_duration_about")
                     )
                 )
             )
@@ -527,18 +524,18 @@ val HideLayoutComponents = patch(
     )
 
     PreferenceScreen.FEED_THUMBNAILS.addPreferences(
-        // SwitchPreference(
-        //     "morphe_hide_upload_time",
-        //     summary = true,
-        //     tag = BulletPointSwitchPreference::class.java
-        // ),
+        SwitchPreference(
+            "morphe_hide_upload_time",
+            summary = true,
+            tag = BulletPointSwitchPreference::class.java
+        ),
         SwitchPreference("morphe_hide_video_thumbnail"),
         SwitchPreference("morphe_hide_video_labels", summary = true),
-        // SwitchPreference(
-        //     "morphe_hide_view_count",
-        //     summary = true,
-        //     tag = BulletPointSwitchPreference::class.java
-        // )
+        SwitchPreference(
+            "morphe_hide_view_count",
+            summary = true,
+            tag = BulletPointSwitchPreference::class.java
+        )
     )
 
     PreferenceScreen.FEED_POSTS.addPreferences(
@@ -610,6 +607,41 @@ val HideLayoutComponents = patch(
     addLithoFilter(KeywordContentFilter())
     addLithoFilter(ViewCountFilter())
     addLithoFilter(VideoDurationFilter())
+    hookElement(FeedTitlePatch::onElementLoaded)
+    fun markFeedTitle(context: ContextInterface, text: CharSequence) =
+        FeedTitlePatch.onLithoTextLoaded(context, text) ?: text
+    hookSpannableStringResult(::markFeedTitle)
+    hookLithoSpannableString(::markFeedTitle)
+    hookRenderNextSpannableString(::markFeedTitle)
+    hookCompactVideoTitle(FeedTitlePatch::onVideoTitleBound)
+    hookPlaylistPanelVideoTitle(FeedTitlePatch::onVideoTitleBound)
+
+    // Change the line limit before measurement, so the card reserves space for the extra lines.
+    val params = ::lithoLayoutParams.field
+    val text = ::lithoLayoutText.field
+    val setMaxLines = StaticLayout.Builder::class.java.getMethod("setMaxLines", Int::class.javaPrimitiveType)
+    LithoTextLayoutFingerprint.hookMethod(scopedHook(setMaxLines) {
+        before {
+            if (innerDepth != 0) return@before
+            val layoutText = text.get(params.get(outerParam.thisObject)) as? CharSequence
+            it.args[0] = FeedTitlePatch.getMaxLines(layoutText, it.args[0] as Int)
+        }
+    })
+
+    // The element of a RenderNext text, and with it the title mark, is known only from 21.13.
+    if (is_21_13_or_greater) {
+        ::renderNextParagraphLayouts.dexMethodList.forEach { layout ->
+            // Change the parameters before the method chooses a single-line BoringLayout.
+            layout.hookMethod {
+                before {
+                    val title = it.args[0] as? CharSequence
+                    it.args[7] = FeedTitlePatch.getEllipsize(title, it.args[7] as? TextUtils.TruncateAt)
+                    it.args[8] = FeedTitlePatch.getMaxLines(title, it.args[8] as Int)
+                }
+            }
+        }
+    }
+
     addLithoFilter(WatchedVideoFilter())
     // The rows of the channel pages have no video in the buffer of their path.
     hookElement(WatchedVideoFilter::filterElement)
@@ -680,12 +712,6 @@ val HideLayoutComponents = patch(
     // hide album cards
     // layout.album_card
 
-    // region hide comment preview
-
-    hookLithoSpannableString(CommentsFilter::onLithoTextLoaded)
-
-    // endregion
-
     // hide page header buttons
     hookElement(LayoutComponentsFilter::hidePageHeaderButtons)
 
@@ -727,6 +753,10 @@ val HideLayoutComponents = patch(
 
     hookElement(CommentsFilter::onCommentsLoaded)
 
+    // The title of the carousel scrolls its pages while the preview comment is hidden.
+    // Litho uses the touch listener of the view.
+    hookRenderNextTouch(CommentsFilter::onRenderNextTouch)
+
     // endregion
 
     // hide comments info button
@@ -734,17 +764,13 @@ val HideLayoutComponents = patch(
 
     // region hide guidelines sheet shown before commenting
 
-    val mutationBytes = ::entityMutationBytesMethod.method
-    EntityMutationPayloadFingerprint.hookMethod {
-        after {
-            val payload = it.result as? ByteArray ?: return@after
-            val bytes = mutationBytes.invoke(it.args[0]) as ByteArray
-            val entityType = CodedInputStream.newInstance(bytes).readTag() ushr 3
-            val withoutGuidelines = CommentsFilter.hideGuidelinesSheet(entityType, payload)
-            // Disable opening the replies page of a comment in the same payload.
-            it.result = CommentsFilter.removeRepliesPageCommands(entityType, withoutGuidelines)
-        }
-    }
+    hookEntityPayload(CommentsFilter::hideGuidelinesSheet)
+
+    // endregion
+
+    // region disable opening the replies page of a comment
+
+    hookEntityPayload(CommentsFilter::removeRepliesPageCommands)
 
     // endregion
 
@@ -810,8 +836,46 @@ val HideLayoutComponents = patch(
 
     // region hide view count
 
-    // TODO: Hook modifyFeedSubtitleSpan and modifyVideoMetadataText for the remaining layouts.
-    // TODO: Apply modifyPlaylistVideoMetadata after the legacy playlist text view is populated.
+    hookFeedSubtitleSpan()
+
+    // The metadata of the videos of channel pages is created as a text of its own.
+    hookSpannableStringResult(LayoutComponentsFilter::modifyVideoMetadataText)
+
+    // 20.51 and lower show the metadata of the videos of a playlist in a text view of their own,
+    // which is changed once the app sets its text. 21.23+ shows them as Litho elements.
+    if (!is_21_23_or_greater) {
+        val fields = ::playlistVideoViewCountFields.fieldList.associateBy { it.declaringClass }
+        val setText = ::playlistVideoSetText.method
+        ::playlistVideoViewCountBinders.dexMethodList.forEach { binder ->
+            val view = fields.getValue(binder.toMethod().declaringClass)
+            binder.hookMethod(scopedHook(setText) {
+                after {
+                    if (innerDepth == 0 && !it.hasThrowable() && it.args[0] === view.get(outerParam.thisObject)) {
+                        LayoutComponentsFilter.modifyPlaylistVideoMetadata(it.args[0] as? TextView)
+                    }
+                }
+            })
+        }
+    }
+
+    // The videos of some lists, such as the watch history, are native views.
+    hookCompactVideoViewCount()
+    hookHistoryVideoViewCount()
+
+    // The videos of the playlist panel of the player are native views.
+    val videoInfo = ::playlistPanelVideoInfoField.field
+    PlaylistPanelVideoInfoSetTextFingerprint.hookMethod(scopedHook(
+        TextView::class.java.getMethod("setText", CharSequence::class.java)
+    ) {
+        before {
+            if (innerDepth == 0 && it.thisObject === videoInfo.get(outerParam.thisObject)) {
+                it.args[0] = LayoutComponentsFilter.modifyPlaylistVideoMetadata(it.args[0] as? CharSequence)
+            }
+        }
+    })
+
+    // The view count below the title of the watch page and at the top of the description.
+    hookElement(LayoutComponentsFilter::hideWatchPageViewCount)
 
     // endregion
 
@@ -822,8 +886,7 @@ val HideLayoutComponents = patch(
     // id.related_chip_cloud
 
     // fix: related video overlay is broken due to patch.
-    insertLiteralOverride(45614162L, LayoutComponentsFilter::hideInRelatedVideos)
-    insertLiteralOverride(45661108L, LayoutComponentsFilter::hideInRelatedVideos)
+    overrideRelatedVideoOverlay(LayoutComponentsFilter::hideInRelatedVideos)
 
     val panelSubheader = getIdIdentifier("panel_subheader")
     val setVisibility = View::class.java.getDeclaredMethod("setVisibility", Int::class.javaPrimitiveType)
@@ -891,11 +954,21 @@ val HideLayoutComponents = patch(
         }
     })
 
+    val showAsAction = ::toolbarShowAsActionField.field
+    LayoutComponentsFilter.TOOLBAR_MENU_ITEM.register(showAsAction.declaringClass) { item ->
+        LayoutComponentsFilter.ToolbarMenuItem { showAsAction.getInt(item) }
+    }
+
+    ActionBarMenuBuilderFingerprint.hookMethod {
+        after {
+            if (!it.hasThrowable()) LayoutComponentsFilter.hideToolbarMenuItems(it.args[0] as Menu)
+        }
+    }
     ::actionBarMenuAddMethods.dexMethodList.forEach { addMethod ->
         ActionBarMenuBuilderFingerprint.hookMethod(scopedHook(addMethod.toMethod()) {
             after {
-                if (innerDepth == 0 && !it.hasThrowable()) {
-                    LayoutComponentsFilter.hideFlyoutMenu(it.thisObject as Menu, it.args[1] as Int, it.args[3] as? CharSequence)
+                if (innerDepth == 0 && !it.hasThrowable() && it.thisObject === outerParam.args[0]) {
+                    LayoutComponentsFilter.onToolbarMenuItemAdded(it.args[1] as Int)
                 }
             }
         })
@@ -1179,4 +1252,97 @@ val HideLayoutComponents = patch(
             }
         }
     }
+}
+
+private fun PatchExecutor.hookFeedSubtitleSpan() {
+    // The string passed to the span method is the returned string.
+    // 21.42+ jumps to a shared return, so the register of a return instruction can't be used.
+    val truncationSpan = ::feedSubtitleTruncationSpan.clazz
+    val scope = ScopedHook { param ->
+        if (!param.hasThrowable() && param.result === param.getObjectExtra("originalSubtitle")) {
+            param.getObjectExtra("modifiedSubtitle")?.let { param.result = it }
+        }
+    }
+    // A float value is passed which is used to determine subtitle text size.
+    scope.hookInnerMethod(
+        DexMethod("Landroid/util/TypedValue;->applyDimension(IFLandroid/util/DisplayMetrics;)F").toMethod(),
+        before = {
+            if (innerDepth == 0 && it.args[0] == TypedValue.COMPLEX_UNIT_SP) {
+                outerParam.setObjectExtra("truncationDimension", it.args[1])
+            }
+        },
+        after = {}
+    )
+    scope.hookInnerMethod(
+        ::feedSubtitleSetSpan.method,
+        before = {
+            if (innerDepth != 0 || !truncationSpan.isInstance(it.args[1])) return@hookInnerMethod
+            val dimension = outerParam.getObjectExtra("truncationDimension") as? Float ?: return@hookInnerMethod
+            val original = it.args[0] as SpannableString
+            val replacement = LayoutComponentsFilter.modifyFeedSubtitleSpan(original, dimension)
+            if (replacement !== original) {
+                outerParam.setObjectExtra("originalSubtitle", original)
+                outerParam.setObjectExtra("modifiedSubtitle", replacement)
+                it.args[0] = replacement
+            }
+        },
+        after = {}
+    )
+    HideViewCountFingerprint.hookMethod(scope)
+}
+
+private fun PatchExecutor.hookCompactVideoViewCount() {
+    // NexAlloy: intercept the formatted count before the empty check. The same formatter
+    // also creates the title and upload time, so match the input proto by identity.
+    val counts = ::compactVideoViewCountFields.fieldList
+    CompactVideoViewCountFingerprint.hookMethod(scopedHook(::compactVideoText.method) {
+        after {
+            if (innerDepth != 0 || it.hasThrowable()) return@after
+            val renderer = outerParam.args[1]
+            if (counts.any { field ->
+                    val count = field.get(renderer)
+                    count != null && it.args.any { arg -> arg === count }
+                }) {
+                it.result = LayoutComponentsFilter.hideCompactVideoViewCount(it.result as? CharSequence)
+            }
+        }
+    })
+}
+
+private fun PatchExecutor.hookHistoryVideoViewCount() {
+    // NexAlloy: the app only prepares the upload time if the view count is nonempty.
+    // Keep that check intact and hide the count where the two branches consume it.
+    val count = ::historyVideoViewCountField.field
+    HistoryVideoViewCountFingerprint.hookMethod(scopedHook(
+        ::historyVideoText.method to {
+            after {
+                if (innerDepth != 0 || it.hasThrowable()) return@after
+                val text = it.result as? CharSequence ?: return@after
+                val value = count.get(outerParam.args[1]) ?: return@after
+                if (it.args.any { arg -> arg === value } && LayoutComponentsFilter.hideCompactVideoViewCount(text) == null) {
+                    outerParam.setObjectExtra("hiddenViewCount", text)
+                }
+            }
+        },
+        DexMethod("Landroid/text/TextUtils;->concat([Ljava/lang/CharSequence;)Ljava/lang/CharSequence;").toMethod() to {
+            before {
+                if (innerDepth != 0) return@before
+                val hidden = outerParam.getObjectExtra("hiddenViewCount") ?: return@before
+                val texts = it.args[0] as Array<*>
+                if (texts.size == 3 && texts[2] === hidden && texts[1] == " \u00b7 ") {
+                    it.result = LayoutComponentsFilter.concatHistoryVideoText(
+                        arrayOf(texts[0] as CharSequence, texts[1] as CharSequence, null)
+                    )
+                }
+            }
+        },
+        ::historyVideoSetText.method to {
+            before {
+                // The view count is the whole text of a video without an upload time.
+                if (innerDepth != 0 || it.thisObject !== outerParam.thisObject) return@before
+                val hidden = outerParam.getObjectExtra("hiddenViewCount") ?: return@before
+                if (it.args[1] === hidden) it.args[1] = null
+            }
+        }
+    ))
 }

@@ -36,9 +36,8 @@ import io.github.nexalloy.morphe.shared.misc.downloads.formatStreamInterfacePatc
 import io.github.nexalloy.morphe.shared.misc.downloads.offlineCommandDefaultInstance
 import io.github.nexalloy.morphe.shared.misc.litho.filter.addLithoFilter
 import io.github.nexalloy.morphe.shared.misc.litho.relayout.lithoRelayoutPatch
-import io.github.nexalloy.morphe.shared.misc.proto.GeneratedRegistryFingerprint
 import io.github.nexalloy.morphe.shared.misc.proto.ProtobufClassParseByteArrayFingerprint
-import io.github.nexalloy.morphe.shared.misc.proto.ProtobufClassParseByteArrayWithRegistryFingerprint
+import io.github.nexalloy.morphe.shared.misc.proto.parseWithRegistry
 import io.github.nexalloy.morphe.shared.misc.settings.preference.ListPreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.NonInteractivePreference
 import io.github.nexalloy.morphe.shared.misc.settings.preference.SwitchPreference
@@ -71,6 +70,7 @@ internal val downloadsPatch = patch(
             entryValuesKey = "nexalloy_music_download_mode_entry_values"
         ),
         SwitchPreference("morphe_music_sync_in_app_downloads", summary = true),
+        SwitchPreference("morphe_download_force_1080p", summary = true),
         SwitchPreference("morphe_download_force_4k", summary = true),
         NonInteractivePreference(
             "morphe_export_download_folder",
@@ -91,7 +91,7 @@ internal val downloadsPatch = patch(
 
     // The module and host use separate protobuf implementations.
     DownloadsPatch.setMessageSerializer { it.callMethod("toByteArray") as ByteArray }
-    val parse = protoParser()
+    val parse = parseWithRegistry()
     val commandDefault = ::offlineCommandDefaultInstance.field.get(null)!!
     val parseCommand: (ByteArray) -> Any = { bytes -> parse(commandDefault, bytes) }
 
@@ -189,6 +189,8 @@ internal val downloadsPatch = patch(
 
     // The media quality setting offers only the qualities the app lists for the device.
     // Replace the entries after the app builds them so every quality is offered in-app.
+    val peer = ::musicOfflineSettingsPeer.method
+    val qualityPreference = ::musicDownloadQualityPreference.field
     val qualityEntriesMethod = ::musicDownloadQualityEntriesMethod.method
     val qualityEntryValuesField = ::musicDownloadQualityEntryValuesField.field
     val qualityLabelMethod = MusicFormatTypeLabelFingerprint.method
@@ -197,13 +199,10 @@ internal val downloadsPatch = patch(
         if (!outer.hasThrowable() &&
             SharedYouTubeSettings.DOWNLOAD_MODE.get() == DownloadMode.IN_APP
         ) {
-            val preference = outer.getObjectExtra("offlineQualityPreference") ?: return@ScopedHook
-            val enumConstants = qualityLabelMethod.parameterTypes.first().enumConstants
-            if (enumConstants.isNullOrEmpty()) return@ScopedHook
-
-            val formatTypes = DownloadsPatch.getDownloadQualityFormatTypes(
-                listOf(enumConstants.first())
-            ) as List<*>
+            val original = outer.getObjectExtra("offlineQualityFormats") as? List<*> ?: return@ScopedHook
+            val preference = qualityPreference.get(peer.invoke(outer.thisObject)) ?: return@ScopedHook
+            val formatTypes = DownloadsPatch.getDownloadQualityFormatTypes(original)
+            if (formatTypes === original) return@ScopedHook
             val entries = Array<CharSequence>(formatTypes.size) { index ->
                 val formatType = formatTypes[index]
                 when ((formatType as? Enum<*>)?.name) {
@@ -223,15 +222,13 @@ internal val downloadsPatch = patch(
             qualityEntryValuesField.set(preference, entryValues)
         }
     }
-    qualityScope.hookInnerMethod(
-        qualityEntriesMethod,
-        before = {
-            if (outerParam.getObjectExtra("offlineQualityPreference") == null) {
-                outerParam.setObjectExtra("offlineQualityPreference", it.thisObject)
-            }
-        },
-        after = {}
-    )
+    // The host calls the label mapper once per element of its selected video list.
+    qualityScope.hookInnerMethod(qualityLabelMethod, before = {
+        @Suppress("UNCHECKED_CAST")
+        val formats = outerParam.getObjectExtra("offlineQualityFormats") as? MutableList<Any>
+            ?: mutableListOf<Any>().also { outerParam.setObjectExtra("offlineQualityFormats", it) }
+        formats.add(it.args[0])
+    }, after = {})
     MusicDownloadQualitySettingFingerprint.hookMethod(qualityScope)
 
     // Log the download qualities that are not available, and optionally save 1440p and 2160p
@@ -268,7 +265,7 @@ internal val downloadsPatch = patch(
     // region Export to device.
 
     // Add the export items to the menus of the songs and videos the app saved.
-    addExportMenuItems()
+    addMenuBottomSheetItems(ExportMenuItem::getExportMenuItems, ExportMenuItem::onMenuItemClick)
 
     // endregion
 
@@ -295,17 +292,20 @@ private fun PatchExecutor.hookDeclinedOfflinePlayerResponse(
     })
 }
 
-/** Adds the export items to the menus of the songs and videos the app saved. */
-private fun PatchExecutor.addExportMenuItems() {
+/** Adds items to the menu bottom sheet of songs and videos. */
+internal fun PatchExecutor.addMenuBottomSheetItems(
+    getItems: (Any?) -> Array<ByteArray>,
+    onClick: (Any?) -> Unit
+) {
     val menu = ::menuRendererField.field
-    val defaultItem = ::menuItemDefaultInstance.field.get(null)!!
+    val defaultItem = ::menuItemDefaultInstance.field.get(null)
     val parseFrom = ProtobufClassParseByteArrayFingerprint.method
     val addItem = ::addMenuItemMethod.method
     MusicMenuBottomSheetItemsFingerprint.hookMethod {
         after {
             if (it.hasThrowable()) return@after
             val items = it.result ?: return@after
-            for (bytes in ExportMenuItem.getExportMenuItems(menu.get(it.thisObject))) {
+            for (bytes in getItems(menu.get(it.thisObject))) {
                 addItem.invoke(items, parseFrom.invoke(null, defaultItem, bytes))
             }
         }
@@ -314,18 +314,12 @@ private fun PatchExecutor.addExportMenuItems() {
     // The items have no command, so the app only closes the menu when one is clicked.
     val item = ::menuItemField.field
     MenuItemClickFingerprint.hookMethod {
-        before { ExportMenuItem.onMenuItemClick(item.get(it.thisObject)) }
+        before { onClick(item.get(it.thisObject)) }
     }
 }
 
 internal fun PatchExecutor.offlineCommandParser(): (ByteArray) -> Any {
-    val parse = protoParser()
+    val parse = parseWithRegistry()
     val commandDefault = ::offlineCommandDefaultInstance.field.get(null)!!
     return { bytes -> parse(commandDefault, bytes) }
-}
-
-private fun PatchExecutor.protoParser(): (Any, ByteArray) -> Any {
-    val parseFrom = ProtobufClassParseByteArrayWithRegistryFingerprint.method
-    val registry = GeneratedRegistryFingerprint.method.invoke(null)
-    return { defaultInstance, bytes -> parseFrom.invoke(null, defaultInstance, bytes, registry)!! }
 }

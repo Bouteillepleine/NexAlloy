@@ -5,7 +5,7 @@ import android.media.session.MediaSession
 import android.text.Layout
 import android.view.View
 import android.widget.TextView
-import app.morphe.extension.shared.patches.LithoRelayoutPatch
+import app.morphe.extension.shared.patches.RenderNextRelayoutPatch
 import app.morphe.extension.youtube.patches.originaltitles.RestoreOriginalTitlesPatch
 import io.github.nexalloy.PatchExecutor
 import io.github.nexalloy.morphe.ResourceType
@@ -54,14 +54,14 @@ internal val videoTitlesHookPatch = patch(
         TextPaintUnitSetLayoutFingerprint.hookMethod {
             before {
                 // The layout is the last parameter.
-                it.args[it.args.lastIndex] = LithoRelayoutPatch.onRenderNextTextLayoutSet(it.args.last() as Layout?)
+                it.args[it.args.lastIndex] = RenderNextRelayoutPatch.onRenderNextTextLayoutSet(it.args.last() as Layout?)
             }
         }
 
         // An element can be laid out before it's shown, and its title fetched meanwhile,
         // so a placeholder is checked again when it's drawn.
         ::textPaintUnitDraw.hookMethod {
-            before { LithoRelayoutPatch.onRenderNextTextDrawn(it.thisObject) }
+            before { RenderNextRelayoutPatch.onRenderNextTextDrawn(it.thisObject) }
         }
     }
 
@@ -81,23 +81,7 @@ internal val videoTitlesHookPatch = patch(
     })
 
     // The playlist panel on the watch page does not use Litho.
-    val titleFields = ::playlistPanelTitleFields.fieldList
-    val videoIdFields = ::playlistPanelVideoIdFields.fieldList
-    ::playlistPanelVideoBindMethods.dexMethodList.forEach { method ->
-        val holderClass = method.toMethod().declaringClass
-        val titleField = titleFields.single { it.declaringClass == holderClass }
-        // Video id is stored in a field of the view holder.
-        val videoIdField = videoIdFields.single { it.declaringClass == holderClass }
-        method.hookMethod {
-            after {
-                if (it.hasThrowable()) return@after
-                RestoreOriginalTitlesPatch.restoreOriginalTitle(
-                    titleField.get(it.thisObject) as? TextView,
-                    videoIdField.get(it.thisObject) as? String
-                )
-            }
-        }
-    }
+    hookPlaylistPanelVideoTitle(RestoreOriginalTitlesPatch::restoreOriginalTitle)
 
     val findViewById = View::class.java.getMethod("findViewById", Int::class.javaPrimitiveType)
 
@@ -171,6 +155,27 @@ internal val videoTitlesHookPatch = patch(
                 }
             }
         })
+    }
+}
+
+/** Calls the extension after the title of a video of the playlist panel is set. */
+internal fun PatchExecutor.hookPlaylistPanelVideoTitle(callback: (TextView?, String?) -> Unit) {
+    val titleFields = ::playlistPanelTitleFields.fieldList
+    val videoIdFields = ::playlistPanelVideoIdFields.fieldList
+    ::playlistPanelVideoBindMethods.dexMethodList.forEach { method ->
+        val holderClass = method.toMethod().declaringClass
+        val titleField = titleFields.single { it.declaringClass == holderClass }
+        // Video id is stored in a field of the view holder.
+        val videoIdField = videoIdFields.single { it.declaringClass == holderClass }
+        method.hookMethod {
+            after {
+                if (it.hasThrowable()) return@after
+                callback(
+                    titleField.get(it.thisObject) as? TextView,
+                    videoIdField.get(it.thisObject) as? String
+                )
+            }
+        }
     }
 }
 

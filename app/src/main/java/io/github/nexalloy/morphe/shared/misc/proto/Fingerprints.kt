@@ -75,6 +75,21 @@ internal object ElementConverterFingerprint : Fingerprint(
     filters = listOf(methodCall(returnType = "[B"), methodCall(reference = { RenderNextEnablementCheckFingerprint() }))
 )
 
+@TargetApp("youtube")
+internal object EntityMutationPayloadFingerprint : Fingerprint(
+    returnType = "[B",
+    filters = listOf(
+        string("There can be only one field in EntityMutationPayload"),
+        // The malformed-tag error encodes the original message bytes as Base64.
+        methodCall(parameters = emptyList(), returnType = "[B")
+    )
+)
+
+@get:TargetApp("youtube")
+internal val entityMutationBytesMethod = findMethodDirect {
+    EntityMutationPayloadFingerprint.instructionMatches.last().instruction.methodRef!!
+}
+
 internal object ProtobufClassParseByteArrayFingerprint : Fingerprint(
     name = "parseFrom",
     accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.STATIC),
@@ -109,3 +124,18 @@ context(bridge: DexKitBridge)
 internal fun defaultInstance(type: ClassData) = type.fields.single {
     Modifier.isStatic(it.modifiers) && Modifier.isFinal(it.modifiers) && it.type.descriptor == type.descriptor
 }
+
+/**
+ * Encodes a parsed message, such as an element, as bytes.
+ */
+internal object ParsedMessageEncodeFingerprint : Fingerprint(
+    accessFlags = listOf(AccessFlags.PUBLIC, AccessFlags.FINAL),
+    returnType = "[B",
+    parameters = listOf(),
+    filters = listOf(
+        methodCall(
+            opcode = Opcode.INVOKE_VIRTUAL,
+            smali = "Lcom/google/android/libraries/elements/adl/UpbMessage;->jniEncode(JJ)[B"
+        )
+    )
+)
